@@ -60,6 +60,26 @@ const EMBEDDINGS_KEY_PLACEHOLDER: Record<EmbeddingsProvider, string> = {
   gemini: 'AIza...',
 };
 
+// A short, curated pick list per provider so the model field is normally
+// a dropdown, not free text. Deliberately not a hard allow-list — model
+// IDs churn fast (see AI_PROVIDER_DEFAULT_MODEL), so there is always an
+// "other" escape hatch that falls back to the old text input.
+const CUSTOM_MODEL = '__custom__';
+const MODEL_OPTIONS: Record<AiProvider, { value: string; tier: 'fast' | 'capable' }[]> = {
+  openai: [
+    { value: 'gpt-5.4-mini', tier: 'fast' },
+    { value: 'gpt-5.4', tier: 'capable' },
+  ],
+  anthropic: [
+    { value: 'claude-haiku-4-5-20251001', tier: 'fast' },
+    { value: 'claude-sonnet-5-5', tier: 'capable' },
+  ],
+  gemini: [
+    { value: 'gemini-3.6-flash', tier: 'fast' },
+    { value: 'gemini-3.8-flash', tier: 'capable' },
+  ],
+};
+
 export function AiConfig() {
   const { accountId, accountRole, profileLoading } = useAuth();
   const canEdit = accountRole ? canEditSettings(accountRole) : false;
@@ -140,16 +160,23 @@ export function AiConfig() {
   }, [accountId, fetchConfig]);
 
   // Swap the model default when the provider changes, unless the user
-  // typed a custom model.
+  // picked/typed a model of their own.
   const handleProviderChange = (next: AiProvider) => {
     setProvider(next);
-    const isDefaultModel =
+    const isKnownPreset =
+      MODEL_OPTIONS[provider].some((o) => o.value === model) ||
       model === AI_PROVIDER_DEFAULT_MODEL.openai ||
       model === AI_PROVIDER_DEFAULT_MODEL.anthropic ||
       model === AI_PROVIDER_DEFAULT_MODEL.gemini ||
       model.trim() === '';
-    if (isDefaultModel) setModel(AI_PROVIDER_DEFAULT_MODEL[next]);
+    if (isKnownPreset) setModel(AI_PROVIDER_DEFAULT_MODEL[next]);
   };
+
+  // Is the current model value one of the curated presets for this
+  // provider? If not (a stored custom ID, or one from before this list
+  // existed), the Select shows "Other" and the text input stays visible
+  // so nothing the user already configured gets silently changed.
+  const isCustomModel = !MODEL_OPTIONS[provider].some((o) => o.value === model);
 
   const keyPayload = () => (keyEdited ? apiKey.trim() : undefined);
 
@@ -305,13 +332,44 @@ export function AiConfig() {
 
               <div className="space-y-2">
                 <Label htmlFor="ai-model">{t('model')}</Label>
-                <Input
-                  id="ai-model"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
+                <Select
+                  value={isCustomModel ? CUSTOM_MODEL : model}
+                  onValueChange={(v) => {
+                    if (v == null) return;
+                    // Switching into "Other" clears a preset value so the
+                    // user types their own; switching away from "Other"
+                    // (or re-picking the same preset) is a no-op either way.
+                    if (v === CUSTOM_MODEL) {
+                      if (!isCustomModel) setModel('');
+                    } else {
+                      setModel(v);
+                    }
+                  }}
                   disabled={disabled}
-                />
+                >
+                  <SelectTrigger id="ai-model">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MODEL_OPTIONS[provider].map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.value} — {opt.tier === 'fast' ? t('modelFast') : t('modelCapable')}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={CUSTOM_MODEL}>{t('customModel')}</SelectItem>
+                  </SelectContent>
+                </Select>
+                {isCustomModel && (
+                  <Input
+                    id="ai-model-custom"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder={AI_PROVIDER_DEFAULT_MODEL[provider]}
+                    disabled={disabled}
+                    autoComplete="off"
+                    className="mt-2"
+                  />
+                )}
               </div>
             </div>
 
