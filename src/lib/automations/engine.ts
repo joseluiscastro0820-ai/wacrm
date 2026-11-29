@@ -19,6 +19,7 @@ import type {
   AssignConversationStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
+import { localMinutesOfDay, minutesWithinWindow } from '@/lib/time/business-hours'
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write'
 import { MAX_TAG_CHAIN_DEPTH, getTagChainDepth } from '@/lib/contacts/tag-chain'
 import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
@@ -767,18 +768,18 @@ async function evaluateCondition(cfg: ConditionStepConfig, args: ExecuteArgs): P
     }
     case 'time_of_day': {
       // operand form "HH:mm-HH:mm" — true if now is within that window
-      // (supports over-midnight ranges like "18:00-09:00").
+      // (supports over-midnight ranges like "18:00-09:00"). The window
+      // is always in the account's LOCAL hours, so this must convert —
+      // Vercel's Node runtime is UTC, and `new Date().getHours()` here
+      // used to compare against raw UTC, silently off by Colombia's
+      // 5-hour offset (found 2026-11-29 when "19:00-08:00" closed the
+      // bot during actual business hours). No account stores its own
+      // timezone yet, so this hardcodes Colombia like the rest of the
+      // app for now — see src/lib/time/business-hours.ts.
       const [from, to] = (cfg.operand ?? '').split('-')
       if (!from || !to) return false
-      const now = new Date()
-      const mins = now.getHours() * 60 + now.getMinutes()
-      const parse = (s: string) => {
-        const [h, m] = s.split(':').map(Number)
-        return (h || 0) * 60 + (m || 0)
-      }
-      const f = parse(from)
-      const t = parse(to)
-      return f <= t ? mins >= f && mins < t : mins >= f || mins < t
+      const mins = localMinutesOfDay(new Date())
+      return minutesWithinWindow(mins, from, to)
     }
     default:
       return false

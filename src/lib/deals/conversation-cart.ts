@@ -5,6 +5,7 @@ import { ensureOrderCode } from './order-code'
 import { maybeSendDispatchTermsServer } from './dispatch-terms'
 import { sendAdminAlert } from '@/lib/whatsapp/send-admin-alert'
 import { sendAccountPush } from '@/lib/push/send-push'
+import { isWithinBusinessHours } from '@/lib/time/business-hours'
 
 // ============================================================
 // Conversational cart for the AI auto-reply agent (migration 050:
@@ -294,5 +295,12 @@ export async function confirmOrder(
   const subtotal = draft.deal_items.reduce((sum, i) => sum + i.unit_price * i.quantity, 0)
   const total = subtotal + (deliveryFee ?? 0)
   const feeText = deliveryFee != null ? formatCurrency(deliveryFee, draft.currency) : 'por confirmar'
-  return `order confirmed, code ${code}. Subtotal: ${formatCurrency(subtotal, draft.currency)}. Delivery fee: ${feeText}. Total: ${formatCurrency(total, draft.currency)}. Payment is NOT confirmed yet — a human must verify payment before this order moves forward; never tell the customer the payment itself is confirmed.`
+  // The bot itself answers 24/7 (Jose's call, 2026-11-29) — only the
+  // ORDER gets a special note when confirmed outside business hours,
+  // so the customer knows it was received but won't be picked up by a
+  // human (payment review, dispatch) until the business reopens.
+  const afterHoursNote = isWithinBusinessHours()
+    ? ''
+    : ' This order was confirmed outside business hours (08:00–19:00) — tell the customer their order is registered and will be reviewed/processed as soon as the business opens.'
+  return `order confirmed, code ${code}. Subtotal: ${formatCurrency(subtotal, draft.currency)}. Delivery fee: ${feeText}. Total: ${formatCurrency(total, draft.currency)}. Payment is NOT confirmed yet — a human must verify payment before this order moves forward; never tell the customer the payment itself is confirmed.${afterHoursNote}`
 }
