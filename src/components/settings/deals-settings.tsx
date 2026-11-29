@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Coins, Loader2, MapPin, Percent, Plus, Trash2, Truck } from "lucide-react";
+import { Coins, Loader2, MapPin, Percent, Plus, Trash2, Truck, Wallet } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -11,6 +11,7 @@ import type { DeliveryZone, VolumeDiscount } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Card,
   CardContent,
@@ -104,6 +105,56 @@ export function DealsSettings() {
     await refreshProfile();
     setSavingDeliveryFee(false);
     toast.success(t("saveDeliveryFeeSuccess"));
+  }
+
+  // Payment instructions (migration 052, Fase 4/Pagos) — free text
+  // relayed VERBATIM by the AI's send_payment_instructions tool, never
+  // invented. Loaded straight from Supabase (not through useAuth, same
+  // reasoning as zones/discounts below: only Settings + that one AI
+  // tool need it).
+  const [paymentInstructions, setPaymentInstructions] = useState("");
+  const [paymentInstructionsLoaded, setPaymentInstructionsLoaded] = useState(false);
+  const [savedPaymentInstructions, setSavedPaymentInstructions] = useState("");
+  const [savingPaymentInstructions, setSavingPaymentInstructions] = useState(false);
+
+  useEffect(() => {
+    if (!accountId) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from("accounts")
+        .select("payment_instructions")
+        .eq("id", accountId)
+        .single();
+      if (cancelled) return;
+      const value = (data?.payment_instructions as string | null) ?? "";
+      setPaymentInstructions(value);
+      setSavedPaymentInstructions(value);
+      setPaymentInstructionsLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, supabase]);
+
+  const paymentInstructionsDirty = paymentInstructions !== savedPaymentInstructions;
+
+  async function handleSavePaymentInstructions() {
+    if (!accountId || !paymentInstructionsDirty) return;
+    setSavingPaymentInstructions(true);
+    const trimmed = paymentInstructions.trim();
+    const { error } = await supabase
+      .from("accounts")
+      .update({ payment_instructions: trimmed === "" ? null : trimmed })
+      .eq("id", accountId);
+    setSavingPaymentInstructions(false);
+    if (error) {
+      toast.error(t("savePaymentInstructionsFailed"));
+      return;
+    }
+    setPaymentInstructions(trimmed);
+    setSavedPaymentInstructions(trimmed);
+    toast.success(t("savePaymentInstructionsSuccess"));
   }
 
   // Delivery zones (migration 043) — per-city overrides on top of the
@@ -331,6 +382,58 @@ export function DealsSettings() {
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {savingDeliveryFee ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  {t("saving")}
+                </>
+              ) : (
+                t("save")
+              )}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Wallet className="size-4 text-primary" />
+            {t("paymentInstructionsTitle")}
+          </CardTitle>
+          <CardDescription className="text-muted-foreground">
+            {t("paymentInstructionsDesc")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-2">
+            <Label className="text-muted-foreground">{t("paymentInstructionsLabel")}</Label>
+            <Textarea
+              value={paymentInstructions}
+              onChange={(e) => setPaymentInstructions(e.target.value)}
+              placeholder={t("paymentInstructionsPlaceholder")}
+              disabled={!canEditSettings || !paymentInstructionsLoaded}
+              rows={4}
+              className="border-border bg-muted text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            />
+            {!canEditSettings && (
+              <p className="text-xs text-muted-foreground">
+                {t("adminOnlyHint")}
+              </p>
+            )}
+            {canEditSettings && (
+              <p className="text-xs text-muted-foreground">
+                {t("paymentInstructionsHint")}
+              </p>
+            )}
+          </div>
+
+          {canEditSettings && (
+            <Button
+              onClick={handleSavePaymentInstructions}
+              disabled={savingPaymentInstructions || !paymentInstructionsDirty}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              {savingPaymentInstructions ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
                   {t("saving")}

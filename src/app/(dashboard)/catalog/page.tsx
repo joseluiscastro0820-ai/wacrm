@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useCan } from "@/hooks/use-can";
@@ -30,7 +30,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { ImagePlus, Loader2, Package, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  MEDIA_MAX_BYTES_BY_KIND,
+  uploadAccountMedia,
+} from "@/lib/storage/upload-media";
+
+const PRODUCT_IMAGE_BUCKET = "product-images";
 
 /**
  * Catálogo — Agent Free's own product/inventory list (migration
@@ -182,6 +188,7 @@ export default function CatalogPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-14">{t("colPhoto")}</TableHead>
                 <TableHead>{t("colName")}</TableHead>
                 <TableHead>{t("colSku")}</TableHead>
                 <TableHead>{t("colCategory")}</TableHead>
@@ -194,6 +201,20 @@ export default function CatalogPage() {
             <TableBody>
               {(visibleProducts ?? []).map((p) => (
                 <TableRow key={p.id} className={!p.is_active ? "opacity-60" : undefined}>
+                  <TableCell>
+                    {p.image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.image_url}
+                        alt={t("altProductPhoto", { name: p.name })}
+                        className="h-10 w-10 rounded-lg border border-border object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-dashed border-border bg-muted/40">
+                        <Package className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <div className="font-medium text-foreground">{p.name}</div>
                     {p.description && (
@@ -362,6 +383,9 @@ function ProductForm({
   const isEdit = !!product;
 
   const [name, setName] = useState(product?.name ?? "");
+  const [imageUrl, setImageUrl] = useState<string | null>(product?.image_url ?? null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [sku, setSku] = useState(product?.sku ?? "");
   const [category, setCategory] = useState(product?.category ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
@@ -377,6 +401,25 @@ function ProductForm({
   const [isActive, setIsActive] = useState(product?.is_active ?? true);
   const [saving, setSaving] = useState(false);
 
+  async function handlePhotoSelected(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-selecting the same file later
+    if (!file) return;
+    if (file.size > MEDIA_MAX_BYTES_BY_KIND.image) {
+      toast.error(t("toastPhotoTooLarge"));
+      return;
+    }
+    setUploadingPhoto(true);
+    try {
+      const { publicUrl } = await uploadAccountMedia(PRODUCT_IMAGE_BUCKET, file);
+      setImageUrl(publicUrl);
+    } catch {
+      toast.error(t("toastPhotoUploadFailed"));
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
   async function handleSave() {
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -390,6 +433,7 @@ function ProductForm({
     setSaving(true);
     const payload = {
       name: trimmedName,
+      image_url: imageUrl,
       sku: sku.trim() || null,
       category: category.trim() || null,
       description: description.trim() || null,
@@ -426,6 +470,63 @@ function ProductForm({
         </DialogHeader>
 
         <div className="space-y-4">
+          <div className="grid gap-2">
+            <Label>{t("fieldPhoto")}</Label>
+            <p className="text-xs text-muted-foreground">{t("fieldPhotoDesc")}</p>
+            <div className="flex items-center gap-3">
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={imageUrl}
+                  alt={t("altProductPhoto", { name: name || "" })}
+                  className="h-16 w-16 rounded-lg border border-border object-cover"
+                />
+              ) : (
+                <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-border bg-muted/40">
+                  <Package className="h-5 w-5 text-muted-foreground" />
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingPhoto}
+                  onClick={() => photoInputRef.current?.click()}
+                >
+                  {uploadingPhoto ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-4 w-4" />
+                  )}
+                  {imageUrl ? t("changePhoto") : t("addPhoto")}
+                </Button>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  disabled={uploadingPhoto}
+                  onChange={handlePhotoSelected}
+                />
+
+                {imageUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={uploadingPhoto}
+                    onClick={() => setImageUrl(null)}
+                  >
+                    <X className="h-4 w-4" />
+                    {t("removePhoto")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid gap-2">
             <Label>{t("fieldName")}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("fieldNamePlaceholder")} />

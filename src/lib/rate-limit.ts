@@ -178,6 +178,11 @@ export const RATE_LIMITS = {
    *  token refresh — rare in practice — so 10/min is generous
    *  headroom while still bounding a buggy retry loop. */
   pushTokenRegister: { limit: 10, windowMs: 60_000 },
+  /** Public catalog view (`/api/catalog/<account_id>`, per IP). A
+   *  real customer browsing from WhatsApp loads the page once;
+   *  60/min is generous for a slow connection re-fetching on
+   *  reload while still bounding naive scraping of the public RPC. */
+  catalogView: { limit: 60, windowMs: 60_000 },
 } as const;
 
 /** Test-only helper. Clears the in-memory state so unit tests don't

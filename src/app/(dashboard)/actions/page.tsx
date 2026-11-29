@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import { useDateFnsLocale } from "@/i18n/date-locale";
 import { formatCurrency } from "@/lib/currency";
-import type { Conversation, Deal, Return, ReturnStatus } from "@/types";
+import type { Conversation, Deal, PaymentProof, Return, ReturnStatus } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,11 +23,13 @@ import {
 } from "@/components/ui/table";
 import {
   Check,
+  Image as ImageIcon,
   Loader2,
   MessageCircle,
   PackageSearch,
   Sparkles,
   Truck,
+  Wallet,
   X,
 } from "lucide-react";
 
@@ -52,6 +54,16 @@ type DispatchDeal = Pick<
   | "order_code"
 > & { contact?: ContactLite };
 
+type PendingPayment = PaymentProof & {
+  contact?: ContactLite;
+  deal?: Pick<Deal, "order_code" | "title" | "value" | "currency"> | null;
+};
+
+type PendingReturn = Return & {
+  contact?: ContactLite;
+  deal?: Pick<Deal, "order_code"> | null;
+};
+
 /**
  * Acciones — a single mobile-friendly page that aggregates everything
  * Jose asked to be able to do "desde el celular, en tiempo real" without
@@ -66,6 +78,12 @@ type DispatchDeal = Pick<
  *  - Devoluciones review reuses the exact query/mutation shape of
  *    src/app/(dashboard)/returns/page.tsx (that page stays the place for
  *    the full history; this one only surfaces what's pending).
+ *  - Pagos pendientes (Fase 4, migration 052) mirrors that same
+ *    devoluciones shape: payment_proofs rows filed by the AI's
+ *    submit_payment_proof tool, reviewed here. Approving one is the
+ *    ONLY path that sets deals.status = 'won' — the one non-negotiable
+ *    rule for this whole phase is that the AI itself never confirms a
+ *    payment. See src/lib/payments/create-pending-payment-proof.ts.
  *  - "Pedidos por despachar" is the one genuinely new piece: two
  *    nullable timestamps on `deals` (migration
  *    044_deal_fulfillment_status), no new RLS needed since deals_update
@@ -79,7 +97,8 @@ export default function ActionsPage() {
   const dateLocale = useDateFnsLocale();
 
   const [handoffs, setHandoffs] = useState<HandoffRow[] | null>(null);
-  const [pendingReturns, setPendingReturns] = useState<Return[] | null>(null);
+  const [pendingReturns, setPendingReturns] = useState<PendingReturn[] | null>(null);
+  const [pendingPayments, setPendingPayments] = useState<PendingPayment[] | null>(null);
   const [deals, setDeals] = useState<DispatchDeal[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -104,7 +123,7 @@ export default function ActionsPage() {
     if (!accountId) return;
     const { data, error } = await supabase
       .from("returns")
-      .select("*, contact:contacts(name, phone)")
+      .select("*, contact:contacts(name, phone), deal:deals(order_code)")
       .eq("status", "pending")
       .order("created_at", { ascending: false })
       .limit(50);
@@ -112,7 +131,24 @@ export default function ActionsPage() {
       toast.error(t("toastLoadFailed"));
       return;
     }
-    setPendingReturns((data ?? []) as Return[]);
+    setPendingReturns((data ?? []) as unknown as PendingReturn[]);
+  }, [supabase, accountId, t]);
+
+  const loadPayments = useCallback(async () => {
+    if (!accountId) return;
+    const { data, error } = await supabase
+      .from("payment_proofs")
+      .select(
+        "*, contact:contacts(name, phone), deal:deals(order_code, title, value, currency)",
+      )
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) {
+      toast.error(t("toastLoadFailed"));
+      return;
+    }
+    setPendingPayments((data ?? []) as unknown as PendingPayment[]);
   }, [supabase, accountId, t]);
 
   const loadDeals = useCallback(async () => {
@@ -137,11 +173,12 @@ export default function ActionsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadHandoffs();
     loadReturns();
+    loadPayments();
     loadDeals();
-  }, [loadHandoffs, loadReturns, loadDeals]);
+  }, [loadHandoffs, loadReturns, loadPayments, loadDeals]);
 
-  async function reviewReturn(id: string, status: ReturnStatus) {
-    setBusyId(id);
+  async function reviewReturn(ret: PendingReturn, status: ReturnStatus) {
+    setBusyId(ret.id);
     const { error } = await supabase
       .from("returns")
       .update({
@@ -149,14 +186,74 @@ export default function ActionsPage() {
         reviewed_by: user?.id ?? null,
         reviewed_at: new Date().toISOString(),
       })
-      .eq("id", id);
+      .eq("id", ret.id);
     setBusyId(null);
     if (error) {
       toast.error(t("toastReviewFailed"));
       return;
     }
+    // Was previously silent to the customer — the only review action
+    // in this page that didn't tell them the outcome (reviewPayment,
+    // markInProcess and markDispatched below all do). Real gap behind
+    // "conectar el flujo... con el resto del ciclo" (Fase 3).
+    const code = ret.deal?.order_code ? ` ${ret.deal.order_code}` : "";
+    notifyOrderStatus(
+      ret,
+      status === "approved"
+        ? `✅ Aprobamos tu devolución${code}. Pronto nos pondremos en contacto para coordinar los detalles.`
+        : `⚠️ No pudimos aprobar tu solicitud de devolución${code}. Si tienes dudas, escríbenos y lo revisamos juntos.`,
+    );
     toast.success(status === "approved" ? t("toastApproved") : t("toastRejected"));
     await loadReturns();
+  }
+
+  // Approving a payment proof is the ONLY place in the app that sets
+  // deals.status = 'won' for an AI-confirmed order — the one
+  // non-negotiable rule of Fase 4: the bot itself never confirms a
+  // payment arrived, only a human clicking this button does. That one
+  // status flip is also all it takes for the order to show up in the
+  // existing "Pedidos por despachar" section above, so nothing else
+  // needs to change there. Rejecting leaves the deal untouched so the
+  // customer can resend a better proof.
+  async function reviewPayment(payment: PendingPayment, status: "approved" | "rejected") {
+    setBusyId(payment.id);
+    const { error } = await supabase
+      .from("payment_proofs")
+      .update({
+        status,
+        reviewed_by: user?.id ?? null,
+        reviewed_at: new Date().toISOString(),
+      })
+      .eq("id", payment.id);
+    if (error) {
+      setBusyId(null);
+      toast.error(t("toastReviewFailed"));
+      return;
+    }
+    if (status === "approved") {
+      const { error: dealError } = await supabase
+        .from("deals")
+        .update({ status: "won" })
+        .eq("id", payment.deal_id);
+      if (dealError) {
+        // The proof is already marked approved; surface this loudly
+        // since the deal itself didn't flip — Jose would otherwise see
+        // an "approved" payment that never reaches "Pedidos por
+        // despachar".
+        toast.error(t("toastDealUpdateFailed"));
+      }
+    }
+    setBusyId(null);
+    const code = payment.deal?.order_code ? ` ${payment.deal.order_code}` : "";
+    notifyOrderStatus(
+      payment,
+      status === "approved"
+        ? `✅ Confirmamos tu pago${code}. ¡Gracias! Ya estamos preparando tu pedido.`
+        : `⚠️ No pudimos confirmar tu comprobante${code}. ¿Puedes enviarlo de nuevo, por favor?`,
+    );
+    toast.success(status === "approved" ? t("toastApproved") : t("toastRejected"));
+    await loadPayments();
+    if (status === "approved") await loadDeals();
   }
 
   // Fire-and-forget WhatsApp notice to the CUSTOMER that their order's
@@ -170,7 +267,10 @@ export default function ActionsPage() {
   // find-or-creates one), and never blocks or surfaces its own errors —
   // a WhatsApp hiccup must not undo the status change that already
   // succeeded.
-  function notifyOrderStatus(deal: DispatchDeal, text: string) {
+  function notifyOrderStatus(
+    deal: { conversation_id?: string | null; contact_id?: string | null },
+    text: string,
+  ) {
     if (!deal.conversation_id && !deal.contact_id) return;
     fetch("/api/whatsapp/send", {
       method: "POST",
@@ -237,9 +337,13 @@ export default function ActionsPage() {
     await loadDeals();
   }
 
-  const loading = handoffs === null || pendingReturns === null || deals === null;
+  const loading =
+    handoffs === null || pendingReturns === null || pendingPayments === null || deals === null;
   const totalPending =
-    (handoffs?.length ?? 0) + (pendingReturns?.length ?? 0) + (deals?.length ?? 0);
+    (handoffs?.length ?? 0) +
+    (pendingReturns?.length ?? 0) +
+    (pendingPayments?.length ?? 0) +
+    (deals?.length ?? 0);
 
   return (
     <div className="space-y-6">
@@ -343,7 +447,7 @@ export default function ActionsPage() {
                                 size="icon-sm"
                                 variant="outline"
                                 disabled={busyId === r.id}
-                                onClick={() => reviewReturn(r.id, "approved")}
+                                onClick={() => reviewReturn(r, "approved")}
                                 title={t("approve")}
                                 className="border-emerald-600/40 text-emerald-400 hover:bg-emerald-500/10"
                               >
@@ -357,7 +461,7 @@ export default function ActionsPage() {
                                 size="icon-sm"
                                 variant="outline"
                                 disabled={busyId === r.id}
-                                onClick={() => reviewReturn(r.id, "rejected")}
+                                onClick={() => reviewReturn(r, "rejected")}
                                 title={t("reject")}
                                 className="border-red-600/40 text-red-400 hover:bg-red-500/10"
                               >
@@ -370,6 +474,82 @@ export default function ActionsPage() {
                     ))}
                   </TableBody>
                 </Table>
+              </div>
+            </section>
+          )}
+
+          {/* ---------------------------------------------------------- */}
+          {/* Pagos pendientes de revisión                                */}
+          {/* ---------------------------------------------------------- */}
+          {pendingPayments && pendingPayments.length > 0 && (
+            <section>
+              <h2 className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                {t("paymentsSection", { count: pendingPayments.length })}
+              </h2>
+              <div className="space-y-2">
+                {pendingPayments.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-start gap-3 rounded-xl border border-border bg-card p-3"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-400">
+                      <Wallet className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {p.contact?.name?.trim() || p.contact?.phone || t("unknownContact")}
+                        {p.deal?.order_code ? ` · ${p.deal.order_code}` : ""}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {p.deal ? formatCurrency(p.deal.value, p.deal.currency) : p.deal_id}
+                      </p>
+                      {p.customer_note && (
+                        <p className="mt-1 text-xs italic text-muted-foreground">
+                          &quot;{p.customer_note}&quot;
+                        </p>
+                      )}
+                      {p.proof_image_url && (
+                        <a
+                          href={p.proof_image_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" />
+                          {t("viewProof")}
+                        </a>
+                      )}
+                    </div>
+                    {canAct && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          size="icon-sm"
+                          variant="outline"
+                          disabled={busyId === p.id}
+                          onClick={() => reviewPayment(p, "approved")}
+                          title={t("approve")}
+                          className="border-emerald-600/40 text-emerald-400 hover:bg-emerald-500/10"
+                        >
+                          {busyId === p.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Check className="h-4 w-4" />
+                          )}
+                        </Button>
+                        <Button
+                          size="icon-sm"
+                          variant="outline"
+                          disabled={busyId === p.id}
+                          onClick={() => reviewPayment(p, "rejected")}
+                          title={t("reject")}
+                          className="border-red-600/40 text-red-400 hover:bg-red-500/10"
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </section>
           )}

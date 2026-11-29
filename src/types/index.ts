@@ -267,6 +267,36 @@ export interface Return {
   contact?: Contact;
 }
 
+export type PaymentProofStatus = 'pending' | 'approved' | 'rejected';
+
+/**
+ * A "ya pagué" claim the customer made in chat, filed by the AI's
+ * submit_payment_proof tool (src/lib/ai/tools.ts) — never created or
+ * approved automatically. Approving one (Acciones page) is the ONLY
+ * thing that sets `deals.status = 'won'` for an AI-confirmed order,
+ * which is deliberately the same status the existing "Pedidos por
+ * despachar" section of Acciones already filters on — approving a
+ * payment is what makes an order ready to prepare/dispatch. A
+ * rejection leaves the deal untouched so the customer can resend.
+ */
+export interface PaymentProof {
+  id: string;
+  account_id: string;
+  deal_id: string;
+  contact_id?: string | null;
+  conversation_id?: string | null;
+  /** The most recent inbound image in the conversation at the time the
+   *  customer said "ya pagué", if any — never uploaded by the tool
+   *  itself. Null if they only claimed it in text. */
+  proof_image_url?: string | null;
+  customer_note?: string | null;
+  status: PaymentProofStatus;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+  contact?: Contact;
+}
+
 export type ConversationStatus = 'open' | 'pending' | 'closed';
 
 export interface Conversation {
@@ -528,6 +558,11 @@ export interface Deal {
   /** Why the customer wanted to cancel, gathered by the AI's
    *  `cancel_order` tool (migration 046). Null otherwise. */
   cancellation_reason?: string | null;
+  /** true = this deal's product stock is currently decremented from
+   *  inventory right now — reserved by confirm_order or applied when
+   *  marked "won" (migration 053). Internal bookkeeping for the stock
+   *  triggers; not meant to be shown in the UI. */
+  stock_applied?: boolean;
   created_at: string;
   updated_at?: string;
   contact?: Contact;
