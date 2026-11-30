@@ -118,7 +118,7 @@ usan las otras acciones, con el `order_code` cuando está disponible.
 **Verificado:** `tsc`, lint y build sin errores. Mismo caso que arriba: no se
 disparó un mensaje real de WhatsApp durante la prueba.
 
-### 3. El catálogo público no tiene forma de volver a WhatsApp — detectado, NO corregido
+### 3. El catálogo público no tiene forma de volver a WhatsApp — detectado, corregido (2026-11-30)
 
 `/catalog/[accountId]` es de solo lectura por diseño (decisión ya documentada
 en el propio código: comprar sigue siendo siempre conversacional). Pero la
@@ -127,13 +127,14 @@ si alguien abre el link más tarde (no desde el chat activo) o se lo reenvía a
 otra persona, no hay forma de pedir desde ahí sin buscar el número de
 WhatsApp del negocio por su cuenta.
 
-No lo arreglé porque el número de WhatsApp público del negocio no está
-guardado en ningún lado en un formato usable para un link `wa.me` (la tabla
-`whatsapp_config` solo tiene el `phone_number_id` interno de Meta y el
-access token, ambos no sirven ni son para mostrar). Agregar esto significa
-una funcionalidad nueva de verdad (un campo de "WhatsApp público para
-mostrar" + ajuste de Settings), no una conexión de algo que ya existe — por
-eso quedó como hallazgo para que decidas, no como arreglo silencioso.
+**Actualización 2026-11-30:** resuelto. Se agregó `whatsapp_config.display_phone_number`
+(migración `054_catalog_cart_whatsapp_number.sql`) — el número público para
+mostrar, separado a propósito del `phone_number_id`/access token internos de
+Meta (que nunca deben exponerse). El catálogo público ahora tiene un carrito
+de selección: el visitante marca cantidades y un botón arma el mensaje y
+abre `wa.me` directo a ese número — el pedido real se sigue confirmando
+siempre dentro de la conversación de WhatsApp, nada se procesa desde la
+página web.
 
 ### 4. Tope de 3 pasos de herramientas por respuesta — verificado, no es un bug
 
@@ -145,3 +146,28 @@ confírmamelo") podría necesitar 4 pasos (`check_product` + 2×`add_to_cart` +
 documentada en el propio código (evita que un modelo o una tool en loop se
 cuelgue para siempre) y su resultado ante el límite es un *handoff* seguro a
 un humano, no un error ni un pedido a medias — así que no se tocó.
+
+### 5. Marcar un pedido "ganado"/"cancelado" a mano desde el formulario no avisaba al cliente — corregido (2026-11-30, Fase 5)
+
+Investigación del alcance de "Fase 5 — notificaciones automáticas": no hay
+triggers a nivel de base de datos para ningún aviso al cliente (confirmado
+consultando `pg_trigger`/`pg_get_triggerdef` sobre `deals`, `returns`,
+`payment_proofs`) — todo aviso es código de aplicación, atado a una acción
+con nombre específico. Revisando cada lugar donde `deals.status` puede
+cambiar (`src/app/(dashboard)/pipelines/page.tsx`, `src/components/pipelines/deal-form.tsx`,
+`src/app/(dashboard)/actions/page.tsx`, `src/lib/automations/engine.ts`), se
+encontró uno real: `handleStatusChange` en `deal-form.tsx` (los botones
+"Marcar ganado"/"Marcar perdido"/"Reabrir" del formulario de pedido) escribía
+`deals.status` directo y nunca avisaba al cliente — a diferencia de
+`reviewPayment`, `markInProcess`, `markDispatched` y `reviewReturn`, que sí lo
+hacían. Mover la tarjeta en el Kanban (drag-and-drop) **no** es un gap: solo
+cambia `stage_id`, nunca `status`/`in_process_at`/`dispatched_at`, así que no
+dispara ningún efecto de negocio por sí solo.
+
+Arreglado: `handleStatusChange` ahora notifica al cliente por WhatsApp para
+"won" y "lost" (reabrir sigue en silencio, igual que antes), reusando el
+mismo patrón `fetch("/api/whatsapp/send", ...)` que ya usan las demás
+acciones.
+
+**Verificado:** `tsc --noEmit` y `npm run lint` sin errores nuevos (mismas 64
+advertencias preexistentes). No se probó con un envío real de WhatsApp.

@@ -36,5 +36,13 @@ CRM para WhatsApp Business: bandeja de entrada de conversaciones, pipelines de n
 - Existe una cuenta de demostración (negocio ficticio "Panadería La Espiga") usada para generar tutoriales y capturas — nunca mezclar esos datos de prueba con la cuenta real de Jose, ni usar datos reales de clientes para demos o tutoriales.
 - Cambios de layout/UI deben verificarse visualmente (capturas o mockup estático) cuando no se pueda probar en una conversación real.
 
+## Agent Bot (ventas, pedidos y pagos automatizados por WhatsApp)
+Vive dentro de este mismo repo — no es un proyecto aparte. Detalle técnico completo en `docs/SALES_FLOW.md`, `docs/PAYMENTS.md`, `docs/ORDER_MANAGEMENT.md` y `docs/ARCHITECTURE.md`; qué debe hacer Jose manualmente en `docs/OWNER_ACTIONS.md`.
+
+- **Regla no negociable:** ningún tool de IA (`src/lib/ai/tools.ts`, `src/lib/deals/conversation-cart.ts`) escribe jamás `deals.status`. Solo un humano marca un pedido como pagado (`status='won'`) — aprobando un comprobante desde Acciones, o cambiando el estado a mano desde el formulario del pipeline (`src/components/pipelines/deal-form.tsx`). Revisar esto antes de tocar cualquier tool de pedidos/pagos.
+- El catálogo de Agent Bot (`products`, `/catalog/[accountId]`) es independiente del inventario de Servi POS — son dos proyectos Supabase distintos, sin sincronización de datos. No asumir que un cambio en uno afecta al otro.
+- Toda notificación al cliente por WhatsApp sobre su pedido (confirmado, en proceso, despachado, pago aprobado/rechazado, devolución resuelta) es responsabilidad de quien escribe el cambio de estado — no existen triggers de base de datos que lo hagan solo (confirmado por código, ver `docs/SALES_FLOW.md`). Si agregas un lugar nuevo donde se pueda cambiar `deals.status`/`in_process_at`/`dispatched_at`, agrega también el aviso al cliente ahí mismo, reusando el patrón `fetch("/api/whatsapp/send", ...)` ya usado en `src/app/(dashboard)/actions/page.tsx` y `src/components/pipelines/deal-form.tsx`.
+- Cuenta de pruebas real de Agent Bot: "TecnoHogar Electrónica" (`account_id 79749f01-9f61-499b-938e-718d3780bef6`) — distinta de la demo de pastelería mencionada arriba.
+
 ## Estado y continuidad
 Consultar `docs/AI_WORKLOG.md`.

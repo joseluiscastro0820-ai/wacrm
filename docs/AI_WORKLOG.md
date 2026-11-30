@@ -415,3 +415,51 @@ antes de darlo por definitivo.
 **Verificado:** `tsc --noEmit` y `npm run lint` limpios (0 errores,
 mismas 64 warnings preexistentes) después del cambio en
 `auto-reply.ts`.
+
+
+## Sesión 2026-11-30 (continuación) — plan original recuperado, Fase 5 cerrada, Fase 8 real
+
+Jose compartió el artifact original del plan de 8 fases (se creía perdido —
+vivía en Claude, no en su PC apagado). Esto reveló que la reconstrucción
+hecha más temprano hoy desde `AI_WORKLOG.md` tenía los nombres/alcance de
+fases distintos al plan real. Con el documento real en mano:
+
+- **Fase 1 (Auditoría):** casi completa. Jose confirmó las 2 preguntas
+  pendientes: (a) alcance "cuenta" = single-tenant por ahora (el esquema
+  soporta multi-tenant pero no se usa), (b) sí quiere integración con
+  Google Calendar real (OAuth), pero el alcance exacto de qué se agenda
+  todavía no quedó definido — ver `docs/ORDER_MANAGEMENT.md` y
+  `docs/OWNER_ACTIONS.md`.
+- **Fase 5 (Entrega/logística — notificaciones automáticas):** cerrada hoy.
+  Se confirmó que no hay triggers de base de datos para avisos al cliente
+  (consulta directa a `pg_trigger`/`pg_get_triggerdef` sobre
+  `deals`/`returns`/`payment_proofs`) y se revisó cada lugar donde
+  `deals.status` puede cambiar. El único gap real encontrado:
+  `handleStatusChange` en `src/components/pipelines/deal-form.tsx` (botones
+  "Marcar ganado/perdido") nunca avisaba al cliente — corregido, ahora
+  notifica por WhatsApp igual que `reviewPayment`/`markInProcess`/
+  `markDispatched`/`reviewReturn`. Se confirmó que mover una tarjeta en el
+  Kanban de Pipelines NO es un gap (solo cambia `stage_id`, nunca
+  `status`/`in_process_at`/`dispatched_at`). `tsc --noEmit` y `npm run lint`
+  limpios (0 errores, mismas 64 advertencias preexistentes); `npm run build`
+  completo verificado en la máquina de Jose: compiló las 62 rutas sin
+  errores (incluido `/reset-password`, que en el entorno de nube siempre
+  fallaba solo por falta de `.env.local` real). Detalle en `docs/ORDER_FLOW.md`
+  hallazgo 5.
+- **Fase 8 (Documentación):** los documentos reales que pedía el plan
+  original — no el borrador genérico de la sesión anterior — ya están
+  escritos y en el repo: `docs/SALES_FLOW.md`, `docs/PAYMENTS.md`,
+  `docs/ORDER_MANAGEMENT.md`, `docs/ARCHITECTURE.md`, `OWNER_ACTIONS.md`
+  (`docs/TESTING.md` ya existía). `CLAUDE.md` también se actualizó con una
+  sección nueva "Agent Bot" (regla de pago no negociable, independencia del
+  catálogo vs. Servi POS, dónde viven las notificaciones). El borrador
+  anterior (`docs/GUIA_CATALOGO_PEDIDOS.md`) se mantiene como complemento en
+  lenguaje no técnico para Jose, no reemplaza estos documentos técnicos.
+- **Artifact del plan de trabajo** (`https://claude.ai/artifact/5cQFH92U6At2X8KZRXTqhA`)
+  actualizado para reflejar todo lo anterior.
+- **Pendiente real, no resuelto:** alcance exacto de la integración con
+  Google Calendar (qué se agenda — entregas, citas, o algo distinto);
+  requiere además que Jose configure credenciales OAuth de Google en Google
+  Cloud Console antes de poder construir nada. Fase 6 del documento original
+  (más allá de integraciones ya cubiertas) sigue sin aparecer en ningún
+  lado — Jose no tiene otra copia.

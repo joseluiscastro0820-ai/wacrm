@@ -408,6 +408,30 @@ export function DealForm({
         body: JSON.stringify({ dealId: deal.id }),
       }).catch(() => {});
     }
+    // Real gap closed (2026-11-30, Fase 5): marking a deal won/lost
+    // from this form is the one status-changing action in the app
+    // that never told the customer — every other one (reviewPayment,
+    // markInProcess, markDispatched, reviewReturn) already does via
+    // this same fire-and-forget /api/whatsapp/send pattern. "open"
+    // (reopening) stays silent, same as before.
+    if ((status === "won" || status === "lost") && (deal.conversation_id || deal.contact_id)) {
+      const code = deal.order_code ? ` ${deal.order_code}` : "";
+      const text =
+        status === "won"
+          ? `✅ Confirmamos tu pago${code}. ¡Gracias! Ya estamos preparando tu pedido.`
+          : `⚠️ Tu pedido${code} fue cancelado. Si tienes dudas, escríbenos y lo revisamos juntos.`;
+      fetch("/api/whatsapp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(deal.conversation_id
+            ? { conversation_id: deal.conversation_id }
+            : { contact_id: deal.contact_id }),
+          message_type: "text",
+          content_text: text,
+        }),
+      }).catch(() => {});
+    }
     onOpenChange(false);
     onSaved();
   }
