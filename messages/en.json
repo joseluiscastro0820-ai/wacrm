@@ -2255,6 +2255,14 @@
     "inStock": "In stock",
     "lowStock": "Low stock",
     "outOfStock": "Out of stock",
-    "madeToOrder": "Made to order"
+    "madeToOrder": "Made to order",
+    "addToCart": "Add",
+    "decreaseQty": "Decrease quantity",
+    "increaseQty": "Increase quantity",
+    "cartSummary": "{count} items · {total}",
+    "sendOrder": "Send order via WhatsApp",
+    "sendOrderUnavailable": "Ordering via WhatsApp isn't available right now.",
+    "orderGreeting": "Hello, I'd like to order:",
+    "orderTotal": "Total"
   }
 }

@@ -2256,6 +2256,14 @@
     "inStock": "Disponible",
     "lowStock": "Pocas unidades",
     "outOfStock": "Agotado",
-    "madeToOrder": "Por pedido"
+    "madeToOrder": "Por pedido",
+    "addToCart": "Agregar",
+    "decreaseQty": "Disminuir cantidad",
+    "increaseQty": "Aumentar cantidad",
+    "cartSummary": "{count} productos · {total}",
+    "sendOrder": "Enviar pedido por WhatsApp",
+    "sendOrderUnavailable": "Los pedidos por WhatsApp no están disponibles por ahora.",
+    "orderGreeting": "Hola, quiero hacer este pedido:",
+    "orderTotal": "Total"
   }
 }

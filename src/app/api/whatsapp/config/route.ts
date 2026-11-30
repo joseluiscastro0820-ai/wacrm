@@ -363,6 +363,12 @@ export async function POST(request: Request) {
       registered_at: registrationError ? null : registeredAt,
       subscribed_apps_at: subscribedAppsAt ?? null,
       last_registration_error: registrationError,
+      // Plain text, public-safe — it's the same number customers
+      // already see when messaging the business, unlike access_token.
+      // Lets the public catalog page's cart build a wa.me link
+      // (get_public_catalog, migration 054) without ever touching the
+      // encrypted token. phoneInfo is already Meta-verified above.
+      display_phone_number: phoneInfo.display_phone_number ?? null,
       updated_at: new Date().toISOString(),
     }
 
