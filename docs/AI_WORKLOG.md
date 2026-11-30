@@ -351,3 +351,67 @@ disparando un mensaje real a un contacto, para no mandar un mensaje
 real sin autorización. El próximo pedido/devolución real será la
 primera prueba en vivo; si preferís una prueba controlada con un
 contacto de prueba antes, se puede hacer.
+
+
+## Sesión 2026-11-30 — prueba real, bug de silencio total, Fase 5/6/8
+
+**Diagnóstico de "el bot no contesta" (reporte real de Jose, prueba en
+vivo):** tres causas distintas confirmadas, no una sola:
+1. Un Flow viejo ("Catálogo por WhatsApp") con contenido fijo de
+   pastelería interceptaba el mensaje antes que la IA — puesto en
+   `draft`.
+2. La clave de Gemini está en el plan gratis de Google AI Studio (20
+   solicitudes/día, no tiene relación con una suscripción personal
+   "Plus"/Gemini Advanced — son dos facturaciones de Google distintas).
+   Confirmado con el log exacto de Vercel en el momento de la prueba de
+   Jose (03:05:45 UTC): `Quota exceeded... Free Tier`. Pendiente decisión
+   de Jose: activar facturación (depósito mínimo $5 USD) o cambiar de
+   proveedor.
+3. **Corregido:** cuando el despacho de la IA fallaba de verdad (no el
+   modelo negándose a responder, sino un error real: clave inválida,
+   cuota agotada, red caída), el sistema solo lo registraba en el log del
+   servidor — el cliente se quedaba sin respuesta y Jose nunca se
+   enteraba. Ahora `dispatchInboundToAiReply` (`src/lib/ai/auto-reply.ts`)
+   también pausa el bot en ese chat y avisa al dueño por WhatsApp/push,
+   igual que ya hacía el camino de "modelo se niega a responder".
+
+**Catálogo público → WhatsApp: hallazgo de la sesión anterior, resuelto.**
+El carrito + botón "Enviar pedido por WhatsApp" agregado el 2026-11-29
+(migración `054_catalog_cart_whatsapp_number.sql`, columna
+`whatsapp_config.display_phone_number`) ya cierra el hallazgo que quedó
+pendiente en la Fase 3 ("el catálogo no tiene forma de volver a
+WhatsApp"). Confirmado en vivo: `get_public_catalog` devuelve
+`whatsapp_number` real.
+
+**Fase 5 (notificaciones automáticas) — investigado, no implementado.**
+Revisados los triggers de Postgres de `deals`, `returns`,
+`payment_proofs` y `conversations`: ninguno envía notificaciones por
+WhatsApp — todo el aviso al cliente vive en código de aplicación,
+enganchado a acciones puntuales (`confirm_order`, marcar en proceso,
+marcar despachado, aprobar/rechazar pago, revisar devolución). Hallazgo
+real: cualquier cambio de estado que NO pase por esos caminos
+específicos — mover la tarjeta a mano en el Kanban de Pipelines,
+editar el pedido directo desde el formulario, o cancelar manualmente —
+no le avisa nada al cliente hoy. Falta confirmar con el código de esas
+pantallas (Kanban, formulario de deal) si hay algún otro hueco; no se
+implementó ningún cambio todavía, queda como el alcance real de la
+Fase 5.
+
+**Fase 6 — perdida, sin reconstruir.** El documento original de las 8
+fases no está en el repo (igual que los "30 escenarios" y los "22
+pasos" de sesiones anteriores) y Jose confirmó que lo creó en un
+archivo local de su computador que ya no tiene guardado en ningún lado
+accesible. No se sabe qué cubría. Pendiente de decisión de Jose:
+reconstruirla desde cero o descartarla del plan.
+
+**Fase 8 (documentación) — primer borrador entregado.** Nuevo archivo
+`docs/GUIA_CATALOGO_PEDIDOS.md`: guía operativa para el dueño del
+negocio (no para desarrolladores) del flujo completo cliente →
+catálogo → carrito → pago → despacho, el panel interno, las reglas
+fijas del sistema, y las limitaciones conocidas (Fase 5 incompleta,
+Fase 6 perdida). Pendiente de que Jose lo revise y ajuste tono/alcance
+antes de darlo por definitivo.
+
+**Verificado:** `tsc --noEmit` y `npm run lint` limpios (0 errores,
+mismas 64 warnings preexistentes) después del cambio en
+`auto-reply.ts`.

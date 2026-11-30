@@ -315,6 +315,33 @@ export async function dispatchInboundToAiReply(
       aiGenerated: true,
     })
   } catch (err) {
+    // A real dispatch failure (bad/expired key, provider quota
+    // exhausted, network outage) is different from the model
+    // declining to answer above: that path already pauses the bot and
+    // alerts the owner. This one didn't — it just logged server-side,
+    // so a customer could go completely unanswered with nobody ever
+    // finding out (this is exactly what happened with Jose's Gemini
+    // free-tier quota on 2026-11-30). Mirror the handoff behavior here
+    // too: stop auto-replying on this thread and tell the owner, best
+    // effort, so a real failure is never silent on both ends.
     console.error('[ai auto-reply] dispatch failed:', err)
+    try {
+      const db = supabaseAdmin()
+      await db
+        .from('conversations')
+        .update({ ai_autoreply_disabled: true })
+        .eq('id', conversationId)
+      void sendAdminAlert(
+        accountId,
+        'Un chat quedó sin respuesta: la IA tuvo un error técnico (no fue el modelo rechazando responder). Revisa el chat y la configuración del proveedor de IA.',
+      )
+      void sendAccountPush(accountId, {
+        title: 'Falló la respuesta automática',
+        body: 'Un cliente no recibió respuesta por un error técnico de la IA. Revisa el chat.',
+        path: `/inbox?c=${conversationId}`,
+      })
+    } catch (alertErr) {
+      console.error('[ai auto-reply] failed to alert after dispatch failure:', alertErr)
+    }
   }
 }
