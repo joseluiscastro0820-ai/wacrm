@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Coins, Loader2, MapPin, Percent, Plus, Trash2, Truck, Wallet } from "lucide-react";
+import { CalendarClock, Coins, Loader2, MapPin, Percent, Plus, Trash2, Truck, Wallet } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { CURRENCIES } from "@/lib/currency";
 import type { DeliveryZone, VolumeDiscount } from "@/types";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,6 +34,8 @@ import { SettingsPanelHead } from "./settings-panel-head";
  */
 export function DealsSettings() {
   const supabase = createClient();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const {
     accountId,
     defaultCurrency,
@@ -155,6 +158,66 @@ export function DealsSettings() {
     setPaymentInstructions(trimmed);
     setSavedPaymentInstructions(trimmed);
     toast.success(t("savePaymentInstructionsSuccess"));
+  }
+
+  // Google Calendar (migration 055, Fase 6) — bring-your-own OAuth
+  // connection, one per account. `calendar_integrations` is selectable
+  // by any member (RLS), so this reads straight from Supabase like
+  // zones/discounts below; only the email + "connected?" matter here,
+  // never the token columns.
+  const [calendarEmail, setCalendarEmail] = useState<string | null>(null);
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [disconnectingCalendar, setDisconnectingCalendar] = useState(false);
+
+  async function loadCalendarStatus() {
+    if (!accountId) return;
+    setCalendarLoading(true);
+    const { data } = await supabase
+      .from("calendar_integrations")
+      .select("google_account_email")
+      .eq("account_id", accountId)
+      .eq("provider", "google")
+      .maybeSingle();
+    setCalendarEmail((data?.google_account_email as string | null) ?? null);
+    setCalendarLoading(false);
+  }
+
+  useEffect(() => {
+    loadCalendarStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
+
+  // One-time toast for the ?calendar= param the OAuth callback redirects
+  // back with, then strip it from the URL so a refresh doesn't re-show it.
+  useEffect(() => {
+    const result = searchParams.get("calendar");
+    if (!result) return;
+    if (result === "connected") {
+      toast.success(t("calendarConnectSuccess"));
+      loadCalendarStatus();
+    } else if (result === "denied") {
+      toast.error(t("calendarConnectDenied"));
+    } else if (result === "not_configured") {
+      toast.error(t("calendarNotConfigured"));
+    } else {
+      toast.error(t("calendarConnectFailed"));
+    }
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("calendar");
+    router.replace(`/settings?${params.toString()}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  async function handleDisconnectCalendar() {
+    setDisconnectingCalendar(true);
+    const res = await fetch("/api/integrations/google-calendar/disconnect", { method: "POST" });
+    setDisconnectingCalendar(false);
+    if (!res.ok) {
+      toast.error(t("calendarDisconnectFailed"));
+      return;
+    }
+    setCalendarEmail(null);
+    toast.success(t("calendarDisconnectSuccess"));
   }
 
   // Delivery zones (migration 043) — per-city overrides on top of the
@@ -442,6 +505,64 @@ export function DealsSettings() {
                 t("save")
               )}
             </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <CalendarClock className="size-4 text-primary" />
+            {t("calendarTitle")}
+          </CardTitle>
+          <CardDescription className="text-muted-foreground">
+            {t("calendarDesc")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {calendarLoading ? (
+            <p className="text-sm text-muted-foreground">
+              <Loader2 className="mr-2 inline size-4 animate-spin" />
+              {t("calendarLoading")}
+            </p>
+          ) : calendarEmail ? (
+            <>
+              <p className="text-sm text-foreground">
+                {t("calendarConnectedAs", { email: calendarEmail })}
+              </p>
+              {canEditSettings && (
+                <Button
+                  variant="outline"
+                  onClick={handleDisconnectCalendar}
+                  disabled={disconnectingCalendar}
+                  className="border-border text-foreground"
+                >
+                  {disconnectingCalendar ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      {t("calendarDisconnecting")}
+                    </>
+                  ) : (
+                    t("calendarDisconnect")
+                  )}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground">{t("calendarNotConnected")}</p>
+              {!canEditSettings && (
+                <p className="text-xs text-muted-foreground">{t("adminOnlyHint")}</p>
+              )}
+              {canEditSettings && (
+                <a
+                  href="/api/integrations/google-calendar/connect"
+                  className={buttonVariants({ className: "bg-primary text-primary-foreground hover:bg-primary/90" })}
+                >
+                  {t("calendarConnect")}
+                </a>
+              )}
+            </>
           )}
         </CardContent>
       </Card>

@@ -59,3 +59,23 @@ export function isWithinBusinessHours(date: Date = new Date()): boolean {
   const mins = localMinutesOfDay(date, DEFAULT_TIMEZONE)
   return minutesWithinWindow(mins, BUSINESS_HOURS_START, BUSINESS_HOURS_END)
 }
+
+/**
+ * When the business next opens, counting from `date` (defaults to
+ * now). Only meaningful to call when `!isWithinBusinessHours(date)` —
+ * added 2026-11-30 for the Calendar reminder on an order confirmed
+ * after hours (see src/lib/deals/conversation-cart.ts): Jose needs a
+ * real event at the moment he's actually back, not just a text note
+ * to the customer.
+ *
+ * Computed as "minutes until BUSINESS_HOURS_START" added to `date`'s
+ * own clock time — offset-agnostic (never hardcodes Colombia's UTC-5),
+ * same reasoning as `localMinutesOfDay` using `Intl` instead of a
+ * fixed offset.
+ */
+export function nextBusinessOpen(date: Date = new Date()): Date {
+  const mins = localMinutesOfDay(date, DEFAULT_TIMEZONE)
+  const openMins = parseHHmm(BUSINESS_HOURS_START)
+  const minutesUntilOpen = mins < openMins ? openMins - mins : 24 * 60 - mins + openMins
+  return new Date(date.getTime() + minutesUntilOpen * 60_000)
+}

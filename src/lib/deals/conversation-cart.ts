@@ -5,7 +5,8 @@ import { ensureOrderCode } from './order-code'
 import { maybeSendDispatchTermsServer } from './dispatch-terms'
 import { sendAdminAlert } from '@/lib/whatsapp/send-admin-alert'
 import { sendAccountPush } from '@/lib/push/send-push'
-import { isWithinBusinessHours } from '@/lib/time/business-hours'
+import { isWithinBusinessHours, nextBusinessOpen } from '@/lib/time/business-hours'
+import { createCalendarEvent, hasCalendarConnected } from '@/lib/calendar/google-events'
 
 // ============================================================
 // Conversational cart for the AI auto-reply agent (migration 050:
@@ -215,6 +216,7 @@ export async function confirmOrder(
   db: SupabaseClient,
   ctx: { accountId: string; contactId: string; conversationId: string },
   deliveryZoneId: string | null,
+  requestedDeliveryDate: Date | null = null,
 ): Promise<string> {
   const draft = await findDraftOrder(db, ctx.accountId, ctx.contactId, ctx.conversationId)
   if (!draft || draft.deal_items.length === 0) {
@@ -291,6 +293,57 @@ export async function confirmOrder(
     path: '/pipelines',
   })
   void sendAdminAlert(ctx.accountId, `La IA creó el pedido ${code} a partir de la conversación.`)
+
+  // Calendar (Fase 6, 2026-11-30): best-effort, never blocks or fails
+  // confirm_order itself — same contract as the dispatch-terms step
+  // above. Two independent triggers, an order can hit zero, one, or
+  // both:
+  //   1. Confirmed outside business hours → a reminder on the next
+  //      business-hours opening, so the owner doesn't have to rely on
+  //      remembering to check Acciones.
+  //   2. Customer asked for a specific future delivery/pickup date.
+  // Both are skipped (no Google API call) if the account has no
+  // Calendar connected — hasCalendarConnected is one cheap read, not
+  // a Google round-trip, so an unconnected account pays almost
+  // nothing here.
+  try {
+    if (await hasCalendarConnected(db, ctx.accountId)) {
+      const eventIds: string[] = []
+      if (!isWithinBusinessHours()) {
+        const eventId = await createCalendarEvent(db, ctx.accountId, {
+          summary: `Revisar pedido ${code} (confirmado fuera de horario)`,
+          description:
+            'Este pedido se confirmó mientras el negocio estaba cerrado. Revisa el pago y el pedido en Acciones.',
+          start: nextBusinessOpen(),
+        })
+        if (eventId) eventIds.push(eventId)
+      }
+      if (requestedDeliveryDate) {
+        const eventId = await createCalendarEvent(db, ctx.accountId, {
+          summary: `Entrega pedido ${code}`,
+          description: 'Fecha de entrega/recogida pedida por el cliente durante la conversación.',
+          start: requestedDeliveryDate,
+        })
+        if (eventId) eventIds.push(eventId)
+      }
+      await db
+        .from('deals')
+        .update({
+          ...(requestedDeliveryDate ? { requested_delivery_at: requestedDeliveryDate.toISOString() } : {}),
+          ...(eventIds[0] ? { calendar_event_id: eventIds[0] } : {}),
+        })
+        .eq('id', draft.id)
+    } else if (requestedDeliveryDate) {
+      // No Calendar connected, but still worth recording the date the
+      // customer asked for even without a calendar event.
+      await db
+        .from('deals')
+        .update({ requested_delivery_at: requestedDeliveryDate.toISOString() })
+        .eq('id', draft.id)
+    }
+  } catch (err) {
+    console.warn('[confirm_order] calendar step failed:', err)
+  }
 
   const subtotal = draft.deal_items.reduce((sum, i) => sum + i.unit_price * i.quantity, 0)
   const total = subtotal + (deliveryFee ?? 0)

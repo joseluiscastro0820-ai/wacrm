@@ -261,6 +261,10 @@ export async function buildAiTools(db: SupabaseClient, accountId: string): Promi
             description: 'The id of the customer\'s delivery zone/city, if the business has zones configured and the customer stated one. Omit otherwise.',
             ...(zoneList.length > 0 ? { enum: zoneList.map((z) => z.id) } : {}),
           },
+          requested_delivery_date: {
+            type: 'string',
+            description: 'ISO 8601 date/time (e.g. "2026-12-05" or "2026-12-05T14:00:00") ONLY if the customer explicitly asked for delivery/pickup on a specific future date or time. Omit entirely if they did not mention one — never guess or infer a date.',
+          },
         },
         required: [],
       },
@@ -555,7 +559,14 @@ const handlers: Record<string, ToolHandler> = {
 
   confirm_order: async (db, args, ctx) => {
     const deliveryZoneId = typeof args.delivery_zone_id === 'string' && args.delivery_zone_id ? args.delivery_zone_id : null
-    return confirmOrder(db, ctx, deliveryZoneId)
+    // Parsed defensively: an invalid/unparseable string from the model
+    // (it should only ever send a real date, but never trust it) is
+    // treated the same as "no date given" rather than failing the
+    // whole order confirmation over a Calendar nicety.
+    const rawDate = typeof args.requested_delivery_date === 'string' ? args.requested_delivery_date : ''
+    const parsedDate = rawDate ? new Date(rawDate) : null
+    const requestedDeliveryDate = parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate : null
+    return confirmOrder(db, ctx, deliveryZoneId, requestedDeliveryDate)
   },
 
   send_payment_instructions: async (db, args, ctx) => {
