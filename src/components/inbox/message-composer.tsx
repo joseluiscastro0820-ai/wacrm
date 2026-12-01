@@ -58,6 +58,7 @@ import type { InteractiveMessagePayload, Product, QuickReply } from "@/types";
 import { QuickReplyPicker } from "./quick-reply-picker";
 import { CatalogPicker } from "./catalog-picker";
 import { formatProductMessage } from "@/lib/catalog/format-product-message";
+import { readDraft, writeDraft } from "@/lib/inbox/drafts";
 
 /** Media content types an agent can send from the composer. */
 export type ComposerMediaKind = "image" | "video" | "document" | "audio";
@@ -146,7 +147,9 @@ export function MessageComposer({
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
 
-  const [text, setText] = useState("");
+  // The thread keys this component by conversation, so it remounts on a
+  // chat switch: start from that chat's saved draft (never another's).
+  const [text, setText] = useState(() => readDraft(conversationId));
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -223,6 +226,16 @@ export function MessageComposer({
     // Max 4 lines (~96px)
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   }, []);
+
+  // Persist the unsent text per conversation (cleared text removes it).
+  useEffect(() => {
+    writeDraft(conversationId, text);
+  }, [conversationId, text]);
+
+  // Fit the textarea height to a restored draft on mount.
+  useEffect(() => {
+    adjustHeight();
+  }, [adjustHeight]);
 
   const handleSend = useCallback(async () => {
     const trimmed = text.trim();
