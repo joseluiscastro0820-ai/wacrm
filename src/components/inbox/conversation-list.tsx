@@ -17,6 +17,7 @@ import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X, Pin } from "lucide-react";
 import { isPinned, sortPinnedFirst } from "@/lib/inbox/pinned";
 import { useMessageSearch } from "@/hooks/use-message-search";
+import { isTypingTarget, neighborId, resolveShortcut } from "@/lib/inbox/shortcuts";
 import { MessageSearchResults } from "./message-search-results";
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
@@ -276,6 +277,44 @@ export function ConversationList({
     [onSelect]
   );
 
+  // Desktop shortcuts: "/" focuses the search, Alt+Up/Down moves through the
+  // visible list. Skipped for typing targets and browser combos (see
+  // lib/inbox/shortcuts.ts).
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const filteredRef = useRef(filtered);
+  const activeIdRef = useRef(activeConversationId);
+  useEffect(() => {
+    filteredRef.current = filtered;
+    activeIdRef.current = activeConversationId;
+  });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      const action = resolveShortcut(e, isTypingTarget(e.target as HTMLElement | null));
+      if (!action) return;
+      if (action === "focus-search") {
+        const input = searchWrapRef.current?.querySelector("input");
+        if (!input) return;
+        e.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+      const list = filteredRef.current;
+      const id = neighborId(
+        list.map((c) => c.id),
+        activeIdRef.current,
+        action,
+      );
+      const conv = id ? list.find((c) => c.id === id) : undefined;
+      if (!conv) return;
+      e.preventDefault();
+      if (conv.id !== activeIdRef.current) onSelect(conv);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onSelect]);
+
   const activeFilter = FILTER_OPTIONS.find((o) => o.value === filter);
 
   // Search inside message bodies (the box above also filters by name,
@@ -298,11 +337,17 @@ export function ConversationList({
     <div className="flex h-full w-full flex-col border-r border-border bg-card lg:w-80">
       {/* Search + Filter */}
       <div className="space-y-2 border-b border-border p-3">
-        <div className="relative">
+        <div className="relative" ref={searchWrapRef}>
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={handleSearchChange}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setSearch("");
+                e.currentTarget.blur();
+              }
+            }}
             placeholder={t("searchPlaceholder")}
             className="border-border bg-muted pl-9 text-sm text-foreground placeholder-muted-foreground focus:border-primary/50"
           />
