@@ -24,7 +24,7 @@ export function MessageSearchResults({
   query: string;
   title: string;
   dateLocale: Locale;
-  onSelect: (conversation: Conversation) => void;
+  onSelect: (conversation: Conversation, messageId: string) => void;
 }) {
   if (rows.length === 0) return null;
   return (
@@ -42,7 +42,7 @@ export function MessageSearchResults({
             <button
               key={hit.id}
               type="button"
-              onClick={() => onSelect(conversation)}
+              onClick={() => onSelect(conversation, hit.id)}
               className="w-full rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-left transition-colors hover:border-border hover:bg-muted/50"
             >
               <div className="flex items-center justify-between gap-2">

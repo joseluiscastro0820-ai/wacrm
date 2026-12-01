@@ -5,6 +5,12 @@ import { createClient } from "@/lib/supabase/client";
 import { MESSAGE_PAGE_SIZE } from "@/lib/inbox/merge-messages";
 import { shouldAutoScroll } from "@/lib/inbox/auto-scroll";
 import {
+  findMatches,
+  stepIndex,
+  CHAT_SEARCH_MIN_CHARS,
+  type ChatJumpTarget,
+} from "@/lib/inbox/chat-search";
+import {
   buildTimeline,
   upsertById,
   type TimelineEvent,
@@ -37,6 +43,9 @@ import {
   PanelRightClose,
   Pin,
   PinOff,
+  Search,
+  ChevronUp,
+  X,
 } from "lucide-react";
 import { format, isToday, isYesterday, differenceInHours } from "date-fns";
 import type { Locale } from "date-fns";
@@ -86,6 +95,10 @@ interface MessageThreadProps {
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
   /** Pin/unpin the chat; `pinnedAt` null = unpinned. Optional so other mounts keep working. */
   onPinChange?: (conversationId: string, pinnedAt: string | null) => void;
+  /** Jump request from the list's message search: open the chat on this message. */
+  jumpTarget?: ChatJumpTarget | null;
+  /** Called once the jump was resolved (or given up) so the parent clears it. */
+  onJumpHandled?: () => void;
   onAssignChange: (
     conversationId: string,
     assignedAgentId: string | null,
@@ -182,6 +195,8 @@ export function MessageThread({
   onUpdateMessage,
   onStatusChange,
   onPinChange,
+  jumpTarget,
+  onJumpHandled,
   onAssignChange,
   onBack,
   resyncToken = 0,
@@ -663,6 +678,123 @@ export function MessageThread({
       if (e.currentTarget.scrollTop < 120 && hasMore && !loadingOlder) void loadOlder();
     },
     [hasMore, loadingOlder, loadOlder],
+  );
+
+  // ---- In-chat search (lupa in the header) + jump from the list ----
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchPos, setSearchPos] = useState(0);
+  // Message to land on when it is not among the text matches (e.g. the
+  // list matched it with different accent rules).
+  const [jumpFocusId, setJumpFocusId] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingJumpRef = useRef<ChatJumpTarget | null>(null);
+  const jumpSawLoadingRef = useRef(false);
+  const jumpPagesRef = useRef(0);
+  const scrolledFocusRef = useRef<string | null>(null);
+
+  const matchIds = useMemo(
+    () => (searchOpen ? findMatches(messages, searchQuery) : []),
+    [searchOpen, messages, searchQuery],
+  );
+  const matchSet = useMemo(() => new Set(matchIds), [matchIds]);
+  const matchPos = matchIds.length
+    ? Math.min(searchPos, matchIds.length - 1)
+    : 0;
+  const focusId = matchIds.length ? matchIds[matchPos] : searchOpen ? jumpFocusId : null;
+
+  // Switching chats closes the search (a jump re-opens it below).
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchPos(0);
+    setJumpFocusId(null);
+    scrolledFocusRef.current = null;
+    pendingJumpRef.current = null;
+  }, [conversationId]);
+
+  // Register a jump request for this conversation.
+  useEffect(() => {
+    if (!jumpTarget || jumpTarget.conversationId !== conversationId) return;
+    pendingJumpRef.current = jumpTarget;
+    jumpSawLoadingRef.current = false;
+    jumpPagesRef.current = 0;
+    scrolledFocusRef.current = null;
+    setSearchOpen(true);
+    setSearchQuery(jumpTarget.query);
+    setSearchPos(Number.MAX_SAFE_INTEGER);
+    setJumpFocusId(null);
+  }, [jumpTarget, conversationId]);
+
+  // Resolve the jump: wait for the first load, then page back until the
+  // message is on screen (bounded), then hand control back to the parent.
+  useEffect(() => {
+    const target = pendingJumpRef.current;
+    if (!target || target.conversationId !== conversationId) return;
+    if (loading) {
+      jumpSawLoadingRef.current = true;
+      return;
+    }
+    if (!jumpSawLoadingRef.current) return;
+    const idx = matchIds.indexOf(target.messageId);
+    const loaded = messages.some((m) => m.id === target.messageId);
+    if (loaded) {
+      if (idx >= 0) setSearchPos(idx);
+      else setJumpFocusId(target.messageId);
+      pendingJumpRef.current = null;
+      onJumpHandled?.();
+      return;
+    }
+    if (hasMore && jumpPagesRef.current < 10) {
+      if (!loadingOlder) {
+        jumpPagesRef.current += 1;
+        void loadOlder();
+      }
+      return;
+    }
+    pendingJumpRef.current = null;
+    onJumpHandled?.();
+  }, [
+    jumpTarget,
+    conversationId,
+    loading,
+    loadingOlder,
+    hasMore,
+    messages,
+    matchIds,
+    loadOlder,
+    onJumpHandled,
+  ]);
+
+  // Bring the focused match into view (once per focus change).
+  useEffect(() => {
+    if (!focusId || scrolledFocusRef.current === focusId) return;
+    const el = scrollRef.current?.querySelector<HTMLElement>(
+      '[data-msg-id="' + focusId + '"]',
+    );
+    if (!el) return;
+    scrolledFocusRef.current = focusId;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusId, messages, searchOpen]);
+
+  const openSearch = useCallback(() => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchInputRef.current?.focus());
+  }, []);
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchPos(0);
+    setJumpFocusId(null);
+    scrolledFocusRef.current = null;
+  }, []);
+  const stepSearch = useCallback(
+    (dir: 1 | -1) => {
+      if (matchIds.length === 0) return;
+      scrolledFocusRef.current = null;
+      setSearchPos(stepIndex(matchPos, matchIds.length, dir));
+    },
+    [matchIds.length, matchPos],
   );
 
   // Auto-scroll to the bottom only when it makes sense (conversation
@@ -1202,6 +1334,20 @@ export function MessageThread({
               smaller laptops; this lets agents reclaim it when they just
               want to read and reply. Hidden on mobile, where the sidebar
               never renders as a permanent panel anyway. Issue #258. */}
+          <button
+            type="button"
+            onClick={() => (searchOpen ? closeSearch() : openSearch())}
+            aria-label={t("searchInChat")}
+            title={t("searchInChat")}
+            aria-pressed={searchOpen}
+            className={cn(
+              "inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground lg:h-7 lg:w-7",
+              searchOpen ? "text-primary" : "text-muted-foreground",
+            )}
+          >
+            <Search className="h-4 w-4" />
+          </button>
+
           {onPinChange && (
             <button
               type="button"
@@ -1370,6 +1516,74 @@ export function MessageThread({
         </div>
       </div>
 
+      {searchOpen && (
+        <div className="flex items-center gap-1.5 border-b border-border bg-background px-3 py-2">
+          <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <input
+            ref={searchInputRef}
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setSearchPos(Number.MAX_SAFE_INTEGER);
+              setJumpFocusId(null);
+              scrolledFocusRef.current = null;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                stepSearch(e.shiftKey ? 1 : -1);
+              } else if (e.key === "Escape") {
+                closeSearch();
+              }
+            }}
+            placeholder={t("searchInChatPlaceholder")}
+            className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            autoFocus
+          />
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {matchIds.length > 0
+              ? `${matchPos + 1}/${matchIds.length}`
+              : searchQuery.trim().length >= CHAT_SEARCH_MIN_CHARS
+                ? t("searchNoResults")
+                : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => stepSearch(-1)}
+            disabled={matchIds.length === 0}
+            aria-label={t("searchPrev")}
+            title={t("searchPrev")}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          >
+            <ChevronUp className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => stepSearch(1)}
+            disabled={matchIds.length === 0}
+            aria-label={t("searchNext")}
+            title={t("searchNext")}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+          >
+            <ChevronDown className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={closeSearch}
+            aria-label={t("searchClose")}
+            title={t("searchClose")}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+      {searchOpen && hasMore && searchQuery.trim().length >= CHAT_SEARCH_MIN_CHARS && (
+        <div className="border-b border-border bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
+          {t("searchLoadedOnly")}
+        </div>
+      )}
+
       {/* Messages Area */}
       <div
         ref={scrollRef}
@@ -1460,8 +1674,19 @@ export function MessageThread({
                       void postReaction(msg.id, next);
                     };
                     return (
-                      <MessageActions
+                      <div
                         key={msg.id}
+                        data-msg-id={msg.id}
+                        className={cn(
+                          "rounded-xl transition-shadow",
+                          searchOpen && focusId === msg.id
+                            ? "ring-2 ring-primary"
+                            : searchOpen && matchSet.has(msg.id)
+                              ? "ring-1 ring-primary/30"
+                              : "",
+                        )}
+                      >
+                      <MessageActions
                         message={msg}
                         onReply={() => handleStartReply(msg)}
                         onReact={(emoji) => {
@@ -1477,6 +1702,7 @@ export function MessageThread({
                           onOpenMedia={handleMediaChange}
                         />
                       </MessageActions>
+                      </div>
                     );
                   })}
                 </div>

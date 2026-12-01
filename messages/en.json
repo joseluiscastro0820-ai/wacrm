@@ -306,7 +306,14 @@
       "selectConversation": "Select a conversation",
       "selectConversationHint": "Choose a conversation from the left to start messaging",
       "today": "Today",
-      "yesterday": "Yesterday"
+      "yesterday": "Yesterday",
+      "searchInChat": "Search in chat",
+      "searchInChatPlaceholder": "Search this conversation",
+      "searchNoResults": "No results",
+      "searchPrev": "Previous result",
+      "searchNext": "Next result",
+      "searchClose": "Close search",
+      "searchLoadedOnly": "Only loaded messages are searched. Load earlier messages to search further back."
     },
     "sessionTimer": {
       "expired": "Expired",

@@ -35,6 +35,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 interface ConversationListProps {
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
+  /** Open a chat from a message-search hit and land on that message. */
+  onSelectMessage?: (
+    conversation: Conversation,
+    messageId: string,
+    query: string,
+  ) => void;
   conversations: Conversation[];
   onConversationsLoaded: (conversations: Conversation[]) => void;
   /**
@@ -59,6 +65,7 @@ type InboxFilter = ConversationStatus | "all" | "unread" | "waiting" | "expiring
 export function ConversationList({
   activeConversationId,
   onSelect,
+  onSelectMessage,
   conversations,
   onConversationsLoaded,
   resyncToken = 0,
@@ -275,6 +282,14 @@ export function ConversationList({
       onSelect(conv);
     },
     [onSelect]
+  );
+
+  const handleSelectHit = useCallback(
+    (conv: Conversation, messageId: string) => {
+      if (onSelectMessage) onSelectMessage(conv, messageId, search.trim());
+      else onSelect(conv);
+    },
+    [onSelect, onSelectMessage, search],
   );
 
   // Desktop shortcuts: "/" focuses the search, Alt+Up/Down moves through the
@@ -543,7 +558,7 @@ export function ConversationList({
             query={search.trim()}
             title={t("messageResults")}
             dateLocale={dateLocale}
-            onSelect={handleSelect}
+            onSelect={handleSelectHit}
           />
         )}
       </ScrollArea>

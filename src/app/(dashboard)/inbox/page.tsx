@@ -9,6 +9,7 @@ import {
   normalizeConversation,
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
+import type { ChatJumpTarget } from "@/lib/inbox/chat-search";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useConnectionStatus } from "@/hooks/use-connection-status";
 import { mergeLatestMessages, prependOlderMessages } from "@/lib/inbox/merge-messages";
@@ -51,6 +52,7 @@ function InboxPageInner() {
     useState<Conversation | null>(null);
   const [activeContact, setActiveContact] = useState<Contact | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [jumpTarget, setJumpTarget] = useState<ChatJumpTarget | null>(null);
   // Contact panel as a side drawer on mobile/tablet (the permanent
   // panel only exists from lg up).
   const [contactDrawerOpen, setContactDrawerOpen] = useState(false);
@@ -517,6 +519,22 @@ function InboxPageInner() {
     [activeConversation?.id, router]
   );
 
+  // Jump to a specific message (from the list's message search). The
+  // thread consumes the target, pages back if needed and highlights it.
+  const handleSelectMessage = useCallback(
+    (conv: Conversation, messageId: string, query: string) => {
+      setJumpTarget({
+        conversationId: conv.id,
+        messageId,
+        query,
+        nonce: Date.now(),
+      });
+      handleSelectConversation(conv);
+    },
+    [handleSelectConversation],
+  );
+  const handleJumpHandled = useCallback(() => setJumpTarget(null), []);
+
   // Mobile "back" — deselect the conversation so the list pane comes
   // back. Also clears the ?c= param so a refresh lands on the list
   // instead of re-opening the thread the user just backed out of.
@@ -667,6 +685,7 @@ function InboxPageInner() {
           <ConversationList
             activeConversationId={activeConversation?.id ?? null}
             onSelect={handleSelectConversation}
+            onSelectMessage={handleSelectMessage}
             conversations={conversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
@@ -699,6 +718,8 @@ function InboxPageInner() {
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}
             onPinChange={handlePinChange}
+            jumpTarget={jumpTarget}
+            onJumpHandled={handleJumpHandled}
             onAssignChange={handleAssignChange}
             onBack={handleCloseConversation}
             resyncToken={resyncToken}

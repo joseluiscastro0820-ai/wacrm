@@ -306,7 +306,14 @@
       "selectConversation": "Selecciona una conversación",
       "selectConversationHint": "Elige una conversación de la izquierda para empezar a chatear",
       "today": "Hoy",
-      "yesterday": "Ayer"
+      "yesterday": "Ayer",
+      "searchInChat": "Buscar en el chat",
+      "searchInChatPlaceholder": "Buscar en esta conversación",
+      "searchNoResults": "Sin resultados",
+      "searchPrev": "Resultado anterior",
+      "searchNext": "Resultado siguiente",
+      "searchClose": "Cerrar búsqueda",
+      "searchLoadedOnly": "Solo se busca en los mensajes cargados. Carga mensajes anteriores para buscar más atrás."
     },
     "sessionTimer": {
       "expired": "Expirado",

@@ -290,7 +290,14 @@
       "selectConversation": "대화를 선택하세요",
       "selectConversationHint": "왼쪽에서 대화를 선택해 메시지를 시작하세요",
       "today": "오늘",
-      "yesterday": "어제"
+      "yesterday": "어제",
+      "searchInChat": "대화 내 검색",
+      "searchInChatPlaceholder": "이 대화에서 검색",
+      "searchNoResults": "결과 없음",
+      "searchPrev": "이전 결과",
+      "searchNext": "다음 결과",
+      "searchClose": "검색 닫기",
+      "searchLoadedOnly": "불러온 메시지에서만 검색합니다. 더 이전 메시지를 불러와 검색하세요."
     },
     "sessionTimer": {
       "expired": "만료됨",
