@@ -51,8 +51,13 @@ function toGeminiToolContents(toolTurns: ProviderArgs['toolTurns']) {
       role: 'model',
       parts: round.calls.map((c) => ({ functionCall: { name: c.name, args: c.arguments } })),
     })
+    // Role must be 'user': Gemini's generateContent now rejects 'function'
+    // with a 400 ("Role 'function' is not supported. Please use a valid
+    // role: user, model"), which made every tool-calling reply fail
+    // (seen in production logs, 2026-12-01). functionResponse parts go in
+    // a user turn.
     out.push({
-      role: 'function',
+      role: 'user',
       parts: round.results.map((r) => ({
         functionResponse: { name: r.name, response: { result: r.result } },
       })),

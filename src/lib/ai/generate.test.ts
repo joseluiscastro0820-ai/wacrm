@@ -332,3 +332,34 @@ describe('generateReply — tool calling', () => {
     expect(runTool).toHaveBeenCalledWith('add_tag', {})
   })
 })
+
+describe('generateReply - Gemini tool calling', () => {
+  it('replays the tool result as a user turn (Gemini rejects the "function" role with a 400)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okResponse({
+          candidates: [{ content: { parts: [{ functionCall: { name: 'add_tag', args: { tag_id: 'tag-1' } } }] } }],
+        }),
+      )
+      .mockResolvedValueOnce(okResponse({ candidates: [{ content: { parts: [{ text: 'Listo!' }] } }] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const runTool = vi.fn().mockResolvedValue('tag added')
+    const res = await generateReply({
+      config: config({ provider: 'gemini', model: 'gemini-test' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'tag me' }],
+      tools: TOOLS,
+      runTool,
+    })
+
+    expect(res.text).toBe('Listo!')
+    const secondBody = JSON.parse(fetchMock.mock.calls[1][1].body)
+    const roles = secondBody.contents.map((c: { role: string }) => c.role)
+    expect(roles).not.toContain('function')
+    const last = secondBody.contents[secondBody.contents.length - 1]
+    expect(last.role).toBe('user')
+    expect(last.parts[0].functionResponse.name).toBe('add_tag')
+  })
+})
