@@ -252,6 +252,7 @@
       "filterAll": "All",
       "filterUnread": "Unread",
       "pinned": "Pinned",
+      "messageResults": "Matching messages",
       "filterWaiting": "Waiting",
       "filterExpiring": "Expiring soon",
       "filterOpen": "Open",

@@ -236,6 +236,7 @@
       "filterAll": "전체",
       "filterUnread": "읽지 않음",
       "pinned": "고정됨",
+      "messageResults": "일치하는 메시지",
       "filterWaiting": "답변 대기",
       "filterExpiring": "곧 만료",
       "filterOpen": "열림",

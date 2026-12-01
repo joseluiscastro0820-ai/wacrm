@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
 import { Search, ChevronDown, X, Pin } from "lucide-react";
 import { isPinned, sortPinnedFirst } from "@/lib/inbox/pinned";
+import { useMessageSearch } from "@/hooks/use-message-search";
+import { MessageSearchResults } from "./message-search-results";
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
 import { useDateFnsLocale } from "@/i18n/date-locale";
@@ -61,6 +63,7 @@ export function ConversationList({
   resyncToken = 0,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
+  const dateLocale = useDateFnsLocale();
   
   const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
@@ -275,6 +278,19 @@ export function ConversationList({
 
   const activeFilter = FILTER_OPTIONS.find((o) => o.value === filter);
 
+  // Search inside message bodies (the box above also filters by name,
+  // phone and last message). Hits whose chat isn't loaded are dropped.
+  const { hits: messageHits } = useMessageSearch(search);
+  const hitRows = useMemo(() => {
+    const byId = new Map(conversations.map((c) => [c.id, c]));
+    return messageHits
+      .map((hit) => ({ hit, conversation: byId.get(hit.conversation_id) }))
+      .filter(
+        (r): r is { hit: typeof r.hit; conversation: Conversation } =>
+          r.conversation !== undefined,
+      );
+  }, [messageHits, conversations]);
+
   return (
     // w-full on mobile so the list occupies the whole viewport when it's
     // the single pane showing; fixed 320px on desktop where it shares the
@@ -458,9 +474,11 @@ export function ConversationList({
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
         ) : filtered.length === 0 ? (
-          <div className="px-4 py-12 text-center">
-            <p className="text-sm text-muted-foreground">{t("noConversations")}</p>
-          </div>
+          hitRows.length > 0 ? null : (
+            <div className="px-4 py-12 text-center">
+              <p className="text-sm text-muted-foreground">{t("noConversations")}</p>
+            </div>
+          )
         ) : (
           <div className="flex flex-col gap-2 p-2">
             {filtered.map((conv) => (
@@ -473,6 +491,15 @@ export function ConversationList({
               />
             ))}
           </div>
+        )}
+        {!loading && (
+          <MessageSearchResults
+            rows={hitRows}
+            query={search.trim()}
+            title={t("messageResults")}
+            dateLocale={dateLocale}
+            onSelect={handleSelect}
+          />
         )}
       </ScrollArea>
     </div>
