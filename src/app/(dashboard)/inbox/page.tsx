@@ -274,10 +274,16 @@ function InboxPageInner() {
       }
 
       if (event.eventType === "UPDATE") {
-        // Update message status
-        setMessages((prev) =>
-          prev.map((m) => (m.id === newMsg.id ? { ...m, ...newMsg } : m))
-        );
+        // Update message status. Only touch state when that message is on
+        // screen: a delivered/read tick for ANOTHER chat used to rebuild
+        // the array (and re-render the whole thread) for nothing.
+        setMessages((prev) => {
+          const i = prev.findIndex((m) => m.id === newMsg.id);
+          if (i < 0) return prev;
+          const next = prev.slice();
+          next[i] = { ...prev[i], ...newMsg };
+          return next;
+        });
       }
     },
     [activeConversation, hydrateConversation]

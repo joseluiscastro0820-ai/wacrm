@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { MESSAGE_PAGE_SIZE } from "@/lib/inbox/merge-messages";
+import { shouldAutoScroll } from "@/lib/inbox/auto-scroll";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { PresenceDot } from "@/components/presence/presence-dot";
@@ -188,6 +189,8 @@ export function MessageThread({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const lastFetchedConvRef = useRef<string | undefined>(undefined);
   const prependAnchorRef = useRef<number | null>(null);
+  const lastMsgIdRef = useRef<string | null>(null);
+  const scrolledConvRef = useRef<string | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -535,8 +538,10 @@ export function MessageThread({
     [hasMore, loadingOlder, loadOlder],
   );
 
-  // Auto-scroll to bottom on new messages (but keep position when an
-  // older page was just prepended).
+  // Auto-scroll to the bottom only when it makes sense (conversation
+  // opened, first load, or a new message while the agent is following
+  // the chat). Keeps position for status ticks, identical refreshes and
+  // when an older page was just prepended.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -545,8 +550,24 @@ export function MessageThread({
       prependAnchorRef.current = null;
       return;
     }
-    el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    const last = messages[messages.length - 1];
+    const lastId = last?.id ?? null;
+    const prevLastId = lastMsgIdRef.current;
+    lastMsgIdRef.current = lastId;
+    const convChanged = scrolledConvRef.current !== conversationId;
+    scrolledConvRef.current = conversationId;
+    if (
+      shouldAutoScroll({
+        convChanged,
+        hadMessages: prevLastId !== null,
+        lastChanged: lastId !== prevLastId,
+        lastIsOptimistic: !!last && last.id.startsWith("temp-"),
+        distanceFromBottom: el.scrollHeight - el.scrollTop - el.clientHeight,
+      })
+    ) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, conversationId]);
 
   const handleSend = useCallback(
     async (text: string, replyToId?: string) => {
