@@ -57,7 +57,7 @@ import { validateInteractivePayload } from "@/lib/whatsapp/interactive";
 import type { InteractiveMessagePayload, Product, QuickReply } from "@/types";
 import { QuickReplyPicker } from "./quick-reply-picker";
 import { CatalogPicker } from "./catalog-picker";
-import { formatCurrency } from "@/lib/currency";
+import { formatProductMessage } from "@/lib/catalog/format-product-message";
 
 /** Media content types an agent can send from the composer. */
 export type ComposerMediaKind = "image" | "video" | "document" | "audio";
@@ -394,10 +394,7 @@ export function MessageComposer({
   const handlePickProduct = useCallback(
     (product: Product) => {
       setCatalogOpen(false);
-      const priceLine = formatCurrency(product.price, product.currency);
-      const body = product.description
-        ? `${product.name}\n${priceLine}\n${product.description}`
-        : `${product.name}\n${priceLine}`;
+      const body = formatProductMessage(product);
       if (product.image_url) {
         removeStaged(draftRef.current?.path);
         setDraft({

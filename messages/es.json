@@ -2139,7 +2139,7 @@
     "fieldDescription": "Descripción",
     "fieldDescriptionPlaceholder": "Notas opcionales para tu equipo",
     "fieldPhoto": "Foto del producto",
-    "fieldPhotoDesc": "Se muestra en el catálogo y en el enlace/QR que el agente de IA envía por WhatsApp.",
+    "fieldPhotoDesc": "Se muestra en el catálogo y en el enlace que el agente de IA envía por WhatsApp.",
     "addPhoto": "Agregar foto",
     "changePhoto": "Cambiar foto",
     "removePhoto": "Quitar foto",

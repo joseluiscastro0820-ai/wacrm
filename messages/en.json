@@ -2133,7 +2133,7 @@
     "fieldName": "Name",
     "fieldNamePlaceholder": "e.g., Chocolate Cake (large)",
     "fieldPhoto": "Product photo",
-    "fieldPhotoDesc": "Shown in the catalog and in the link/QR the AI agent sends over WhatsApp.",
+    "fieldPhotoDesc": "Shown in the catalog and in the link the AI agent sends over WhatsApp.",
     "addPhoto": "Add photo",
     "removePhoto": "Remove photo",
     "altProductPhoto": "Photo of {name}",

@@ -74,6 +74,7 @@ import { getTagChainDepth, MAX_TAG_CHAIN_DEPTH } from '@/lib/contacts/tag-chain'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { sendAdminAlert } from '@/lib/whatsapp/send-admin-alert'
 import { sendMessageToConversation } from '@/lib/whatsapp/send-message'
+import { formatCatalogLinkMessage } from '@/lib/catalog/format-product-message'
 import { sendAccountPush } from '@/lib/push/send-push'
 import { createPendingReturn } from '@/lib/returns/create-pending-return'
 import { addToCart, removeFromCart, viewCart, confirmOrder } from '@/lib/deals/conversation-cart'
@@ -217,7 +218,7 @@ export async function buildAiTools(db: SupabaseClient, accountId: string): Promi
     {
       name: 'send_catalog',
       description:
-        'Send the customer a link and a QR code image to this business\'s full product catalog (every active product with photo, price and availability) — use this when they ask to see everything available, ask for "el catálogo"/"la lista de productos"/a menu, instead of trying to list every product yourself in chat.',
+        'Send the customer a text message with the link to this business\'s full product catalog (every active product with photo, price and availability) — use this when they ask to see everything available, ask for "el catálogo"/"la lista de productos"/a menu, instead of trying to list every product yourself in chat.',
       parameters: { type: 'object', properties: {}, required: [] },
     },
     {
@@ -519,26 +520,27 @@ const handlers: Record<string, ToolHandler> = {
     if (!siteUrl) return 'send_catalog failed — NEXT_PUBLIC_SITE_URL is not configured, tell the customer a human will follow up'
     const catalogUrl = `${siteUrl}/catalog/${ctx.accountId}`
 
-    // Third-party QR rendering (api.qrserver.com) — no new npm
-    // dependency needed: sendMediaMessage only requires a public URL
-    // Meta can fetch at send time, not a file we host ourselves.
-    // Reversible: swap for a self-hosted generator later if needed.
-    const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(catalogUrl)}`
+    // Text only: the business name + the link. No QR image - the
+    // customer is already on WhatsApp, so a tappable link is enough.
+    const { data: account } = await db
+      .from('accounts')
+      .select('name')
+      .eq('id', ctx.accountId)
+      .maybeSingle()
 
     try {
       await sendMessageToConversation(db, ctx.accountId, {
         conversationId: ctx.conversationId,
-        messageType: 'image',
-        mediaUrl: qrImageUrl,
-        contentText: catalogUrl,
+        messageType: 'text',
+        contentText: formatCatalogLinkMessage(account?.name, catalogUrl),
       })
     } catch (err) {
-      // Non-fatal — the model still gets the link below and can paste
-      // it as plain text even if the image send itself failed.
-      console.warn('[send_catalog] image send failed:', err)
+      // Non-fatal - the model still gets the link below and can paste
+      // it in its own reply even if this send failed.
+      console.warn('[send_catalog] link send failed:', err)
     }
 
-    return `catalog sent as an image with this link in the caption: ${catalogUrl} — you may also mention the link in your own reply in case the image did not arrive`
+    return `catalog link sent as a text message: ${catalogUrl} - do not repeat the link in your reply unless the customer asks for it again`
   },
 
   add_to_cart: async (db, args, ctx) => {
