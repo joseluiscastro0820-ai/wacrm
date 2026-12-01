@@ -4,6 +4,12 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { MESSAGE_PAGE_SIZE } from "@/lib/inbox/merge-messages";
 import { shouldAutoScroll } from "@/lib/inbox/auto-scroll";
+import {
+  buildTimeline,
+  upsertById,
+  type TimelineEvent,
+  type TimelineNote,
+} from "@/lib/inbox/timeline";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { PresenceDot } from "@/components/presence/presence-dot";
@@ -55,6 +61,7 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { ThreadEvent, ThreadNote } from "./thread-annotations";
 import { buildReplyPreview } from "./reply-quote";
 import { renderTemplateBody } from "@/lib/whatsapp/template-body";
 import { toast } from "sonner";
@@ -126,8 +133,8 @@ function formatDateSeparator(
   return format(date, "MMMM d, yyyy", { locale: dateLocale });
 }
 
-function groupMessagesByDate(messages: Message[]) {
-  const groups: { date: string; messages: Message[] }[] = [];
+function groupMessagesByDate<T extends { created_at: string }>(messages: T[]) {
+  const groups: { date: string; messages: T[] }[] = [];
   let currentDate = "";
 
   for (const msg of messages) {
@@ -461,6 +468,118 @@ export function MessageThread({
       supabase.removeChannel(channel);
     };
   }, [conversationId]);
+
+  // Internal notes (per contact) and conversation events (per conversation)
+  // shown inline in the thread. Fetched on open + resync, kept live by a
+  // realtime channel scoped to the visible conversation.
+  const [notes, setNotes] = useState<TimelineNote[]>([]);
+  const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const extrasKeyRef = useRef<string | null>(null);
+  const contactId = contact?.id;
+
+  useEffect(() => {
+    if (!conversationId) {
+      setNotes([]);
+      setEvents([]);
+      return;
+    }
+    const key = `${conversationId}:${contactId ?? ""}`;
+    if (extrasKeyRef.current !== key) {
+      extrasKeyRef.current = key;
+      setNotes([]);
+      setEvents([]);
+    }
+    const supabase = createClient();
+    let cancelled = false;
+
+    (async () => {
+      const [notesRes, eventsRes] = await Promise.all([
+        contactId
+          ? supabase
+              .from("contact_notes")
+              .select("id, created_at, note_text, user_id")
+              .eq("contact_id", contactId)
+              .order("created_at", { ascending: true })
+              .limit(200)
+          : Promise.resolve({ data: [], error: null }),
+        supabase
+          .from("conversation_events")
+          .select("id, created_at, type, payload, actor_user_id")
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: true })
+          .limit(200),
+      ]);
+      if (cancelled) return;
+      if (notesRes.error) {
+        console.error("Failed to fetch notes:", notesRes.error);
+      } else {
+        setNotes((notesRes.data as TimelineNote[]) ?? []);
+      }
+      if (eventsRes.error) {
+        console.error("Failed to fetch events:", eventsRes.error);
+      } else {
+        setEvents((eventsRes.data as TimelineEvent[]) ?? []);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId, contactId, resyncToken]);
+
+  useEffect(() => {
+    if (!conversationId) return;
+    const supabase = createClient();
+    let channel = supabase
+      .channel(`thread-extras:${conversationId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "conversation_events",
+          filter: `conversation_id=eq.${conversationId}`,
+        },
+        (payload) => {
+          const row = payload.new as TimelineEvent;
+          setEvents((prev) => upsertById(prev, row));
+        },
+      );
+    if (contactId) {
+      channel = channel
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "contact_notes",
+            filter: `contact_id=eq.${contactId}`,
+          },
+          (payload) => {
+            const row = payload.new as TimelineNote;
+            setNotes((prev) => upsertById(prev, row));
+          },
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "DELETE",
+            schema: "public",
+            table: "contact_notes",
+          },
+          (payload) => {
+            const old = payload.old as Partial<TimelineNote>;
+            if (!old?.id) return;
+            setNotes((prev) => prev.filter((n) => n.id !== old.id));
+          },
+        );
+    }
+    channel.subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [conversationId, contactId]);
 
   // Clear any in-progress reply draft when the active conversation changes —
   // a quote pulled from conversation A shouldn't bleed into conversation B.
@@ -989,7 +1108,16 @@ export function MessageThread({
   }
 
   const displayName = contact.name || contact.phone;
-  const messageGroups = groupMessagesByDate(messages);
+  // Notes/events older than the oldest loaded message stay hidden until the
+  // earlier page of messages is loaded, so the thread never "starts" with an
+  // orphan annotation.
+  const timeline = buildTimeline(
+    messages,
+    notes,
+    events,
+    hasMore ? messages[0]?.created_at : null,
+  );
+  const messageGroups = groupMessagesByDate(timeline);
   const currentStatus = STATUS_OPTIONS.find(
     (s) => s.value === conversation.status
   );
@@ -1212,7 +1340,7 @@ export function MessageThread({
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
-        ) : messages.length === 0 ? (
+        ) : timeline.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12">
             <p className="text-sm text-muted-foreground">{t("noMessagesYet")}</p>
             <p className="text-xs text-muted-foreground">
@@ -1243,7 +1371,28 @@ export function MessageThread({
                 </div>
                 {/* Messages */}
                 <div className="space-y-2">
-                  {group.messages.map((msg) => {
+                  {group.messages.map((item) => {
+                    if (item.kind === "note") {
+                      return (
+                        <ThreadNote
+                          key={`note-${item.id}`}
+                          note={item.note}
+                          profiles={profiles}
+                          dateLocale={dateLocale}
+                        />
+                      );
+                    }
+                    if (item.kind === "event") {
+                      return (
+                        <ThreadEvent
+                          key={`event-${item.id}`}
+                          event={item.event}
+                          profiles={profiles}
+                          dateLocale={dateLocale}
+                        />
+                      );
+                    }
+                    const msg = item.message;
                     const parent = msg.reply_to_message_id
                       ? messagesById.get(msg.reply_to_message_id)
                       : null;
