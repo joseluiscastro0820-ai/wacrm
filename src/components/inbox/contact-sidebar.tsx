@@ -32,9 +32,11 @@ interface ContactSidebarProps {
   contact: Contact | null;
   /** Needed only to send the "¿qué deseas devolver?" interactive list. */
   conversationId?: string | null;
+  /** Extra classes, e.g. `w-full border-l-0` when shown inside the mobile drawer. */
+  className?: string;
 }
 
-export function ContactSidebar({ contact, conversationId }: ContactSidebarProps) {
+export function ContactSidebar({ contact, conversationId, className }: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const tThread = useTranslations("Inbox.messageThread");
   const dateLocale = useDateFnsLocale();
@@ -201,7 +203,7 @@ export function ContactSidebar({ contact, conversationId }: ContactSidebarProps)
 
   if (!contact) {
     return (
-      <div className="flex h-full w-70 items-center justify-center border-l border-border bg-card">
+      <div className={cn("flex h-full w-70 items-center justify-center border-l border-border bg-card", className)}>
         <p className="text-sm text-muted-foreground">{tThread("selectConversation")}</p>
       </div>
     );
@@ -211,7 +213,7 @@ export function ContactSidebar({ contact, conversationId }: ContactSidebarProps)
   const initials = displayName.charAt(0).toUpperCase();
 
   return (
-    <div className="flex h-full w-70 flex-col border-l border-border bg-card">
+    <div className={cn("flex h-full w-70 flex-col border-l border-border bg-card", className)}>
       <ScrollArea className="flex-1">
         <div className="p-4">
           {/* Contact Info */}

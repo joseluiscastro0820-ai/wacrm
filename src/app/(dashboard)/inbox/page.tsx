@@ -14,6 +14,7 @@ import { mergeLatestMessages, prependOlderMessages } from "@/lib/inbox/merge-mes
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -49,6 +50,9 @@ function InboxPageInner() {
     useState<Conversation | null>(null);
   const [activeContact, setActiveContact] = useState<Contact | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  // Contact panel as a side drawer on mobile/tablet (the permanent
+  // panel only exists from lg up).
+  const [contactDrawerOpen, setContactDrawerOpen] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState<boolean | null>(
     null
   );
@@ -665,6 +669,7 @@ function InboxPageInner() {
             onRefresh={handleManualRefresh}
             contactPanelOpen={contactPanelOpen}
             onToggleContactPanel={handleToggleContactPanel}
+            onOpenContactDrawer={() => setContactDrawerOpen(true)}
           />
         </div>
 
@@ -672,6 +677,22 @@ function InboxPageInner() {
             agent hasn't collapsed it via the thread-header toggle (#258).
             On mobile it's always hidden (the `lg:block` below), so the
             toggle — which is itself desktop-only — never affects it. */}
+        <Sheet
+          open={contactDrawerOpen && hasActiveConv}
+          onOpenChange={setContactDrawerOpen}
+        >
+          <SheetContent side="right" className="gap-0 p-0 lg:hidden">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{t("contactDrawerTitle")}</SheetTitle>
+            </SheetHeader>
+            <ContactSidebar
+              contact={activeContact}
+              conversationId={activeConversation?.id}
+              className="w-full border-l-0"
+            />
+          </SheetContent>
+        </Sheet>
+
         {contactPanelOpen && (
           <div className="hidden lg:block">
             <ContactSidebar contact={activeContact} conversationId={activeConversation?.id} />

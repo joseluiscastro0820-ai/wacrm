@@ -111,6 +111,8 @@ interface MessageThreadProps {
    */
   contactPanelOpen?: boolean;
   onToggleContactPanel?: () => void;
+  /** Mobile/tablet: open the contact panel as a side drawer (the permanent panel is lg+ only). */
+  onOpenContactDrawer?: () => void;
 }
 
 function formatDateSeparator(
@@ -174,6 +176,7 @@ export function MessageThread({
   onRefresh,
   contactPanelOpen,
   onToggleContactPanel,
+  onOpenContactDrawer,
 }: MessageThreadProps) {
   const t = useTranslations("Inbox.messageThread");
   const dateLocale = useDateFnsLocale();
@@ -1049,6 +1052,18 @@ export function MessageThread({
               smaller laptops; this lets agents reclaim it when they just
               want to read and reply. Hidden on mobile, where the sidebar
               never renders as a permanent panel anyway. Issue #258. */}
+          {onOpenContactDrawer && (
+            <button
+              type="button"
+              onClick={onOpenContactDrawer}
+              aria-label={t("showContactPanel")}
+              title={t("showContact")}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:hidden"
+            >
+              <PanelRightOpen className="h-4 w-4" />
+            </button>
+          )}
+
           {onToggleContactPanel && (
             <button
               type="button"
