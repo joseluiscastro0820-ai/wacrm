@@ -167,6 +167,22 @@ export async function POST(request: Request) {
         replyToMessageId: reply_to_message_id,
       })
 
+      // A human replied from the inbox: pause the AI bot on this thread
+      // (it stays paused until someone turns it back on from the inbox
+      // banner). Only the inbox path (`conversation_id`) counts - a
+      // business-initiated template send from the contact view has not
+      // been "answered by a human" yet. Best effort: never fail the send.
+      if (conversationIdInput) {
+        const { error: pauseErr } = await supabase
+          .from('conversations')
+          .update({ ai_autoreply_disabled: true })
+          .eq('id', conversationId)
+          .eq('account_id', accountId)
+        if (pauseErr) {
+          console.error('[whatsapp/send] could not pause AI after human reply:', pauseErr.message)
+        }
+      }
+
       return NextResponse.json({
         success: true,
         message_id: result.messageId,

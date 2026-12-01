@@ -321,16 +321,17 @@ export async function dispatchInboundToAiReply(
     // alerts the owner. This one didn't — it just logged server-side,
     // so a customer could go completely unanswered with nobody ever
     // finding out (this is exactly what happened with Jose's Gemini
-    // free-tier quota on 2026-11-30). Mirror the handoff behavior here
-    // too: stop auto-replying on this thread and tell the owner, best
-    // effort, so a real failure is never silent on both ends.
+    // free-tier quota on 2026-11-30). Tell the owner, best effort, so a
+    // real failure is never silent on both ends.
+    //
+    // 2026-12-01: this path used to also set `ai_autoreply_disabled`,
+    // which silently muted the bot on that thread for good (Jose's test
+    // chat stayed silent after a one-off Gemini error). Per Jose, the bot
+    // is now paused only manually (inbox toggle) or when a human replies
+    // (see /api/whatsapp/send) - a provider error must not pause it, so
+    // the next customer message simply tries again.
     console.error('[ai auto-reply] dispatch failed:', err)
     try {
-      const db = supabaseAdmin()
-      await db
-        .from('conversations')
-        .update({ ai_autoreply_disabled: true })
-        .eq('id', conversationId)
       void sendAdminAlert(
         accountId,
         'Un chat quedó sin respuesta: la IA tuvo un error técnico (no fue el modelo rechazando responder). Revisa el chat y la configuración del proveedor de IA.',
