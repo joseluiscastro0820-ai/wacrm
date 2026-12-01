@@ -226,7 +226,10 @@
   "Inbox": {
     "page": {
       "whatsappNotConnected": "WhatsApp®이 연결되어 있지 않습니다. 설정으로 이동해 계정을 연결하세요.",
-      "contactDrawerTitle": "연락처"
+      "contactDrawerTitle": "연락처",
+      "connectionOffline": "인터넷에 연결되어 있지 않습니다. 연결이 복구될 때까지 새 메시지가 도착하지 않습니다.",
+      "connectionReconnecting": "실시간 연결이 끊어졌습니다. 다시 연결 중이며 새 메시지가 지연될 수 있습니다.",
+      "connectionRetry": "다시 시도"
     },
     "conversationList": {
       "searchPlaceholder": "대화 검색...",

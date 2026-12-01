@@ -10,6 +10,7 @@ import {
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useConnectionStatus } from "@/hooks/use-connection-status";
 import { mergeLatestMessages, prependOlderMessages } from "@/lib/inbox/merge-messages";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
@@ -365,6 +366,8 @@ function InboxPageInner() {
     onConversationEvent: handleConversationEvent,
     enabled: true,
   });
+  // Banner when the phone loses internet or the live connection drops.
+  const connectionIssue = useConnectionStatus(isConnected);
 
   /**
    * Bump `resyncToken` whenever the realtime channel transitions from
@@ -616,6 +619,26 @@ function InboxPageInner() {
           <p className="text-xs text-amber-400">
             {t("whatsappNotConnected")}
           </p>
+        </div>
+      )}
+
+      {/* Connection banner: no internet, or live updates dropped. */}
+      {connectionIssue && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-red-500/20 bg-red-500/10 px-4 py-2"
+        >
+          <WifiOff className="h-4 w-4 shrink-0 text-red-400" />
+          <p className="text-xs text-red-400">
+            {connectionIssue === "offline" ? t("connectionOffline") : t("connectionReconnecting")}
+          </p>
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            className="shrink-0 rounded-md border border-red-500/30 px-2 py-0.5 text-xs font-medium text-red-400 hover:bg-red-500/10"
+          >
+            {t("connectionRetry")}
+          </button>
         </div>
       )}
 

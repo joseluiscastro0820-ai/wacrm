@@ -242,7 +242,10 @@
   "Inbox": {
     "page": {
       "whatsappNotConnected": "WhatsApp® no está conectado. Ve a Configuración para conectar tu cuenta.",
-      "contactDrawerTitle": "Contacto"
+      "contactDrawerTitle": "Contacto",
+      "connectionOffline": "Sin internet. Los mensajes nuevos no llegarán hasta que vuelva la conexión.",
+      "connectionReconnecting": "Se perdió la conexión en vivo. Reconectando; los mensajes nuevos pueden tardar.",
+      "connectionRetry": "Reintentar"
     },
     "conversationList": {
       "searchPlaceholder": "Buscar conversaciones...",
