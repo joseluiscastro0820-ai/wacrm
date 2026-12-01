@@ -306,15 +306,28 @@ export async function confirmOrder(
   // Calendar connected — hasCalendarConnected is one cheap read, not
   // a Google round-trip, so an unconnected account pays almost
   // nothing here.
+  // 2026-12-01: `requested_delivery_at`/`calendar_reminder_at` are now
+  // persisted on the deal regardless of whether Google Calendar is
+  // connected, so the in-app Calendario screen
+  // (src/app/(dashboard)/calendar/page.tsx) can show both triggers
+  // even for accounts that never connected Google. Pushing to Google
+  // Calendar (when connected) stays best-effort on top of that and
+  // never blocks or fails confirm_order.
   try {
+    const afterHours = !isWithinBusinessHours()
+    const reminderAt = afterHours ? nextBusinessOpen() : null
+    const dealUpdate: Record<string, string> = {}
+    if (requestedDeliveryDate) dealUpdate.requested_delivery_at = requestedDeliveryDate.toISOString()
+    if (reminderAt) dealUpdate.calendar_reminder_at = reminderAt.toISOString()
+
     if (await hasCalendarConnected(db, ctx.accountId)) {
       const eventIds: string[] = []
-      if (!isWithinBusinessHours()) {
+      if (reminderAt) {
         const eventId = await createCalendarEvent(db, ctx.accountId, {
           summary: `Revisar pedido ${code} (confirmado fuera de horario)`,
           description:
             'Este pedido se confirmó mientras el negocio estaba cerrado. Revisa el pago y el pedido en Acciones.',
-          start: nextBusinessOpen(),
+          start: reminderAt,
         })
         if (eventId) eventIds.push(eventId)
       }
@@ -326,20 +339,11 @@ export async function confirmOrder(
         })
         if (eventId) eventIds.push(eventId)
       }
-      await db
-        .from('deals')
-        .update({
-          ...(requestedDeliveryDate ? { requested_delivery_at: requestedDeliveryDate.toISOString() } : {}),
-          ...(eventIds[0] ? { calendar_event_id: eventIds[0] } : {}),
-        })
-        .eq('id', draft.id)
-    } else if (requestedDeliveryDate) {
-      // No Calendar connected, but still worth recording the date the
-      // customer asked for even without a calendar event.
-      await db
-        .from('deals')
-        .update({ requested_delivery_at: requestedDeliveryDate.toISOString() })
-        .eq('id', draft.id)
+      if (eventIds[0]) dealUpdate.calendar_event_id = eventIds[0]
+    }
+
+    if (Object.keys(dealUpdate).length > 0) {
+      await db.from('deals').update(dealUpdate).eq('id', draft.id)
     }
   } catch (err) {
     console.warn('[confirm_order] calendar step failed:', err)

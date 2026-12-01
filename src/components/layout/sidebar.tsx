@@ -11,6 +11,7 @@ import { useActionsPending } from "@/hooks/use-actions-pending";
 import {
   Bell,
   Bot,
+  CalendarClock,
   Crown,
   GitBranch,
   LayoutDashboard,
@@ -138,6 +139,12 @@ const navItems: NavItem[] = [
     labelKey: "pipelines",
     icon: GitBranch,
     iconBg: "bg-cyan-500/15 text-cyan-400",
+  },
+  {
+    href: "/calendar",
+    labelKey: "calendar",
+    icon: CalendarClock,
+    iconBg: "bg-sky-500/15 text-sky-400",
   },
   {
     href: "/billing",

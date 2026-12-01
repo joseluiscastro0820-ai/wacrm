@@ -563,6 +563,12 @@ export interface Deal {
    *  marked "won" (migration 053). Internal bookkeeping for the stock
    *  triggers; not meant to be shown in the UI. */
   stock_applied?: boolean;
+  /** Fecha de entrega/recogida pedida por el cliente durante la conversación con la IA (migración 055). Null si no aplica. */
+  requested_delivery_at?: string | null;
+  /** Id del evento creado en Google Calendar para este pedido (migración 055). Null si no se creó ninguno o Calendar no está conectado. */
+  calendar_event_id?: string | null;
+  /** Cuándo reabre el negocio si este pedido se confirmó fuera de horario (migración 056) — usado por la pantalla Calendario para mostrar el recordatorio sin depender de Google Calendar. Null si el pedido se confirmó en horario. */
+  calendar_reminder_at?: string | null;
   created_at: string;
   updated_at?: string;
   contact?: Contact;

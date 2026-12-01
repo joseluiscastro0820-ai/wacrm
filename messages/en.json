@@ -120,6 +120,7 @@
     "notifications": "Notifications",
     "contacts": "Contacts",
     "pipelines": "Pipelines",
+    "calendar": "Calendar",
     "billing": "Billing",
     "broadcasts": "Broadcasts",
     "automations": "Automations",
@@ -150,6 +151,7 @@
     "notifications": "Notifications",
     "contacts": "Contacts",
     "pipelines": "Pipelines",
+    "calendar": "Calendar",
     "billing": "Billing",
     "broadcasts": "Broadcasts",
     "automations": "Automations",
@@ -2278,5 +2280,20 @@
     "sendOrderUnavailable": "Ordering via WhatsApp isn't available right now.",
     "orderGreeting": "Hello, I'd like to order:",
     "orderTotal": "Total"
+  },
+  "Calendar": {
+    "page": {
+      "title": "Calendar",
+      "subtitle": "Orders with a requested delivery date and reminders for orders confirmed after hours.",
+      "loading": "Loading calendar...",
+      "empty": "No scheduled orders right now.",
+      "showPast": "Show past",
+      "hidePast": "Hide past",
+      "todayBadge": "Today",
+      "typeDelivery": "Requested delivery",
+      "typeReminder": "Review order",
+      "noContact": "No contact",
+      "toastFailedLoad": "Couldn't load the calendar."
+    }
   }
 }

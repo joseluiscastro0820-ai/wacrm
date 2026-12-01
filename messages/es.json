@@ -150,6 +150,7 @@
     "notifications": "Notificaciones",
     "contacts": "Contactos",
     "pipelines": "Pipelines",
+    "calendar": "Calendario",
     "billing": "Facturación",
     "broadcasts": "Difusiones",
     "automations": "Automatizaciones",
@@ -2279,5 +2280,20 @@
     "sendOrderUnavailable": "Los pedidos por WhatsApp no están disponibles por ahora.",
     "orderGreeting": "Hola, quiero hacer este pedido:",
     "orderTotal": "Total"
+  },
+  "Calendar": {
+    "page": {
+      "title": "Calendario",
+      "subtitle": "Pedidos con fecha de entrega solicitada y recordatorios de pedidos confirmados fuera de horario.",
+      "loading": "Cargando calendario...",
+      "empty": "No hay pedidos agendados por ahora.",
+      "showPast": "Mostrar pasados",
+      "hidePast": "Ocultar pasados",
+      "todayBadge": "Hoy",
+      "typeDelivery": "Entrega solicitada",
+      "typeReminder": "Revisar pedido",
+      "noContact": "Sin contacto",
+      "toastFailedLoad": "No se pudo cargar el calendario."
+    }
   }
 }
