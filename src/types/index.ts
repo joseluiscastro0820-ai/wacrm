@@ -325,6 +325,8 @@ export interface Conversation {
   ai_handoff_summary?: string | null;
   /** Set when the chat is pinned to the top of the inbox list (migration 061). */
   pinned_at?: string | null;
+  /** Timed AI pause deadline (migration 062); null = open-ended pause. */
+  ai_paused_until?: string | null;
 }
 
 // ============================================================

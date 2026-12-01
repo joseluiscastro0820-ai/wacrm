@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
     claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
     rpcCalls: [] as { name: string; args: unknown }[],
+    // Rows returned when a timed pause is released (update...select).
+    releaseRows: [{ id: 'conv-1' }] as { id: string }[],
   },
 }))
 
@@ -52,7 +54,22 @@ vi.mock('./admin-client', () => ({
         }),
         update: (payload: Record<string, unknown>) => {
           h.state.updatePayload = payload
-          return { eq: () => Promise.resolve({ error: null }) }
+          // Awaitable after any number of .eq(); .select() resolves with the
+          // released rows (used by the timed-pause release).
+          const chain: {
+            eq: () => typeof chain
+            select: () => Promise<{ data: { id: string }[]; error: null }>
+            then: (
+              res: (v: { error: null }) => unknown,
+              rej?: (e: unknown) => unknown,
+            ) => Promise<unknown>
+          } = {
+            eq: () => chain,
+            select: () =>
+              Promise.resolve({ data: h.state.releaseRows, error: null }),
+            then: (res, rej) => Promise.resolve({ error: null }).then(res, rej),
+          }
+          return chain
         },
       }
     },
@@ -98,6 +115,7 @@ beforeEach(() => {
   h.state.claim = true
   h.state.updatePayload = null
   h.state.rpcCalls = []
+  h.state.releaseRows = [{ id: 'conv-1' }]
   h.loadAiConfig.mockResolvedValue(aiConfig())
   h.buildConversationContext.mockResolvedValue([{ role: 'user', content: 'hi' }])
   h.retrieveKnowledge.mockResolvedValue([])
@@ -174,6 +192,60 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
       ai_reply_count: 0,
     }
     await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('skips while a timed take-over is still running', async () => {
+    h.state.conv = {
+      assigned_agent_id: 'agent-9',
+      ai_autoreply_disabled: true,
+      ai_reply_count: 0,
+      ai_paused_until: new Date(Date.now() + 60 * 60_000).toISOString(),
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.updatePayload).toBeNull()
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('hands the thread back to the bot once a timed take-over expired', async () => {
+    h.state.conv = {
+      assigned_agent_id: 'agent-9',
+      ai_autoreply_disabled: true,
+      ai_reply_count: 0,
+      ai_paused_until: new Date(Date.now() - 60_000).toISOString(),
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.updatePayload).toEqual({
+      ai_autoreply_disabled: false,
+      ai_paused_until: null,
+      assigned_agent_id: null,
+    })
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-1' }),
+    )
+  })
+
+  it('skips this turn when another inbound already released the pause', async () => {
+    h.state.releaseRows = []
+    h.state.conv = {
+      assigned_agent_id: 'agent-9',
+      ai_autoreply_disabled: true,
+      ai_reply_count: 0,
+      ai_paused_until: new Date(Date.now() - 60_000).toISOString(),
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.engineSendText).not.toHaveBeenCalled()
+  })
+
+  it('an open-ended pause (no deadline) never expires', async () => {
+    h.state.conv = {
+      assigned_agent_id: null,
+      ai_autoreply_disabled: true,
+      ai_reply_count: 0,
+      ai_paused_until: null,
+    }
+    await dispatchInboundToAiReply(ARGS)
+    expect(h.state.updatePayload).toBeNull()
     expect(h.engineSendText).not.toHaveBeenCalled()
   })
 

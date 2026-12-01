@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/hooks/use-auth";
+import { format } from "date-fns";
+import { useDateFnsLocale } from "@/i18n/date-locale";
+import { PAUSE_DURATIONS_MIN } from "@/lib/ai/pause";
 
 // ------------------------------------------------------------
 // Account AI status is the same for every conversation, so cache it per
@@ -46,6 +49,8 @@ interface AiThreadBannerProps {
   conversationId: string;
   /** `conversations.ai_autoreply_disabled` — bot paused on this thread. */
   disabled: boolean;
+  /** `conversations.ai_paused_until` - when a timed pause ends (null = open-ended). */
+  pausedUntil?: string | null;
   /** `conversations.ai_handoff_summary` — note the bot left on handoff. */
   handoffSummary?: string | null;
   /** Current assignee; when a human owns the thread the bot won't run,
@@ -74,6 +79,7 @@ export function AiThreadBanner({
   conversationId,
   disabled,
   handoffSummary,
+  pausedUntil,
   assignedAgentId,
   currentUserId,
   onChange,
@@ -87,6 +93,23 @@ export function AiThreadBanner({
   // state via realtime) changes.
   const [paused, setPaused] = useState(disabled);
   useEffect(() => setPaused(disabled), [conversationId, disabled]);
+
+  // Timed take-over: "" = until the agent resumes (the original behaviour).
+  const dateLocale = useDateFnsLocale();
+  const [duration, setDuration] = useState<string>("");
+  const [until, setUntil] = useState<string | null>(pausedUntil ?? null);
+  useEffect(() => setUntil(pausedUntil ?? null), [conversationId, pausedUntil]);
+  // `now` ticks so a pause that just ended stops showing as paused.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const durLabels: Record<number, string> = {
+    60: t("dur60"),
+    240: t("dur240"),
+    1440: t("dur1440"),
+  };
 
   useEffect(() => {
     if (!accountId) return;
@@ -105,7 +128,11 @@ export function AiThreadBanner({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           // "Take over" also assigns the thread to the acting agent.
-          body: JSON.stringify({ paused, assign_to_me: paused }),
+          body: JSON.stringify({
+            paused,
+            assign_to_me: paused,
+            ...(paused && duration ? { duration_minutes: Number(duration) } : {}),
+          }),
         });
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
@@ -113,6 +140,11 @@ export function AiThreadBanner({
           return;
         }
         setPaused(paused);
+        setUntil(
+          paused && duration
+            ? new Date(Date.now() + Number(duration) * 60_000).toISOString()
+            : null,
+        );
         onChange?.({
           ai_autoreply_disabled: paused,
           // Take over assigns to the acting agent; resume releases only
@@ -131,18 +163,29 @@ export function AiThreadBanner({
         setBusy(false);
       }
     },
-    [conversationId, currentUserId, onChange, t],
+    [conversationId, currentUserId, duration, onChange, t],
   );
 
   // Account has no auto-reply → nothing to show. (Still loading → nothing.)
   if (!autoReplyOn) return null;
 
+  // A timed pause whose deadline passed: the bot takes the thread back on
+  // the next inbound, so don't present it as paused any more.
+  const pauseEnded = !!until && new Date(until).getTime() <= now;
+
   // Paused here (a human took over, or the model handed off).
-  if (paused) {
+  if (paused && !pauseEnded) {
     return (
       <Banner tone="muted">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground">{t("pausedTitle")}</p>
+          {until && (
+            <p className="truncate text-muted-foreground">
+              {t("pausedUntil", {
+                when: format(new Date(until), "d MMM HH:mm", { locale: dateLocale }),
+              })}
+            </p>
+          )}
           {handoffSummary && (
             <p className="truncate text-muted-foreground" title={handoffSummary}>
               {handoffSummary}
@@ -168,9 +211,24 @@ export function AiThreadBanner({
           {t("activeText")}
         </span>
       </div>
-      <BannerButton onClick={() => toggle(true)} busy={busy} icon={Hand}>
-        {t("takeOver")}
-      </BannerButton>
+      <div className="flex flex-shrink-0 items-center gap-1.5">
+        <select
+          value={duration}
+          onChange={(e) => setDuration(e.target.value)}
+          aria-label={t("durationLabel")}
+          className="h-7 rounded-md border border-border bg-card px-1.5 text-xs text-foreground"
+        >
+          <option value="">{t("durUntilResume")}</option>
+          {PAUSE_DURATIONS_MIN.map((m) => (
+            <option key={m} value={m}>
+              {durLabels[m]}
+            </option>
+          ))}
+        </select>
+        <BannerButton onClick={() => toggle(true)} busy={busy} icon={Hand}>
+          {t("takeOver")}
+        </BannerButton>
+      </div>
     </Banner>
   );
 }

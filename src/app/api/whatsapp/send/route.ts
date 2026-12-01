@@ -175,7 +175,7 @@ export async function POST(request: Request) {
       if (conversationIdInput) {
         const { error: pauseErr } = await supabase
           .from('conversations')
-          .update({ ai_autoreply_disabled: true })
+          .update({ ai_autoreply_disabled: true, ai_paused_until: null })
           .eq('id', conversationId)
           .eq('account_id', accountId)
         if (pauseErr) {

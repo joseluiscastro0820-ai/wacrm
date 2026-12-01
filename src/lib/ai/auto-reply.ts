@@ -11,6 +11,7 @@ import { logAiUsage } from './usage'
 import { latestUserMessage } from './query'
 import { buildAiTools, executeAiTool } from './tools'
 import { evaluateReply } from './evaluate'
+import { isPauseExpired } from './pause'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
 import { AiError, type GenerateResult } from './types'
@@ -119,12 +120,41 @@ export async function dispatchInboundToAiReply(
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
-      .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
+      .select(
+        'assigned_agent_id, ai_autoreply_disabled, ai_reply_count, ai_paused_until',
+      )
       .eq('id', conversationId)
       .maybeSingle()
     if (convErr || !conv) return
-    if (conv.assigned_agent_id) return // a human owns this thread
-    if (conv.ai_autoreply_disabled) return // handed off / turned off here
+
+    let assignedAgentId = conv.assigned_agent_id
+    let autoReplyDisabled = conv.ai_autoreply_disabled
+    // A timed "take over" has run out: hand the thread back to the bot.
+    // The update is conditional on the same deadline so two concurrent
+    // inbounds release it once; the loser skips this turn. The reply
+    // count is NOT reset here (that stays a manual action) so the
+    // per-conversation cap still applies.
+    if (
+      autoReplyDisabled &&
+      isPauseExpired(conv.ai_paused_until, new Date())
+    ) {
+      const { data: released } = await db
+        .from('conversations')
+        .update({
+          ai_autoreply_disabled: false,
+          ai_paused_until: null,
+          assigned_agent_id: null,
+        })
+        .eq('id', conversationId)
+        .eq('ai_paused_until', conv.ai_paused_until)
+        .select('id')
+      if (!released || released.length === 0) return
+      assignedAgentId = null
+      autoReplyDisabled = false
+    }
+
+    if (assignedAgentId) return // a human owns this thread
+    if (autoReplyDisabled) return // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
     if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return

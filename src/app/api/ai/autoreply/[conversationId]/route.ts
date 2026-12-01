@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
+import { parsePauseMinutes, pausedUntilIso } from '@/lib/ai/pause'
 
 type Params = { params: Promise<{ conversationId: string }> }
 
@@ -10,11 +11,14 @@ type Params = { params: Promise<{ conversationId: string }> }
  * Toggle the AI auto-reply bot for one conversation from the inbox — the
  * "Take over" / "Resume AI" banner.
  *
- * Body: { paused: boolean, assign_to_me?: boolean }
+ * Body: { paused: boolean, assign_to_me?: boolean, duration_minutes?: number }
  *   - paused: true  → pause the bot here (a human is taking over). When
  *                     `assign_to_me` is set, also assign the thread to the
  *                     caller (the usual "Take over" flow). Assignment
  *                     fires the `on_conversation_assigned` trigger.
+ *                     `duration_minutes` makes the pause temporary: once it
+ *                     runs out, the next inbound message hands the thread
+ *                     back to the bot (see lib/ai/auto-reply.ts).
  *   - paused: false → hand the thread back to the bot: clear the pause,
  *                     reset the per-conversation reply count so it gets
  *                     fresh slots, and clear the handoff note. If the
@@ -43,6 +47,16 @@ export async function POST(request: Request, { params }: Params) {
     }
     const paused = body.paused as boolean
     const assignToMe = body.assign_to_me === true
+    let durationMinutes: number | null = null
+    if (paused && body.duration_minutes !== undefined && body.duration_minutes !== null) {
+      durationMinutes = parsePauseMinutes(body.duration_minutes)
+      if (durationMinutes === null) {
+        return NextResponse.json(
+          { error: 'duration_minutes must be a whole number of minutes (1 to 10080)' },
+          { status: 400 },
+        )
+      }
+    }
 
     // Confirm the conversation is in the caller's account before writing.
     const { data: conv, error: convErr } = await supabase
@@ -62,7 +76,14 @@ export async function POST(request: Request, { params }: Params) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
     }
 
-    const update: Record<string, unknown> = { ai_autoreply_disabled: paused }
+    const update: Record<string, unknown> = {
+      ai_autoreply_disabled: paused,
+      // Open-ended unless a duration was chosen; always cleared on resume.
+      ai_paused_until:
+        paused && durationMinutes !== null
+          ? pausedUntilIso(durationMinutes, new Date())
+          : null,
+    }
 
     if (paused) {
       if (assignToMe) update.assigned_agent_id = userId
@@ -96,7 +117,11 @@ export async function POST(request: Request, { params }: Params) {
       )
     }
 
-    return NextResponse.json({ success: true, paused })
+    return NextResponse.json({
+      success: true,
+      paused,
+      paused_until: update.ai_paused_until,
+    })
   } catch (err) {
     return toErrorResponse(err)
   }
