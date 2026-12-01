@@ -120,7 +120,7 @@
     "notifications": "Notifications",
     "contacts": "Contacts",
     "pipelines": "Pipelines",
-    "calendar": "Calendar",
+    "calendar": "Schedule",
     "billing": "Billing",
     "broadcasts": "Broadcasts",
     "automations": "Automations",
@@ -151,7 +151,7 @@
     "notifications": "Notifications",
     "contacts": "Contacts",
     "pipelines": "Pipelines",
-    "calendar": "Calendar",
+    "calendar": "Schedule",
     "billing": "Billing",
     "broadcasts": "Broadcasts",
     "automations": "Automations",
@@ -2283,7 +2283,7 @@
   },
   "Calendar": {
     "page": {
-      "title": "Calendar",
+      "title": "Schedule",
       "subtitle": "Orders with a requested delivery date and reminders for orders confirmed after hours.",
       "loading": "Loading calendar...",
       "empty": "No scheduled orders right now.",

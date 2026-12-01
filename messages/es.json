@@ -120,6 +120,7 @@
     "notifications": "Notificaciones",
     "contacts": "Contactos",
     "pipelines": "Pipelines",
+    "calendar": "Agenda",
     "billing": "Facturación",
     "broadcasts": "Difusiones",
     "automations": "Automatizaciones",
@@ -150,7 +151,7 @@
     "notifications": "Notificaciones",
     "contacts": "Contactos",
     "pipelines": "Pipelines",
-    "calendar": "Calendario",
+    "calendar": "Agenda",
     "billing": "Facturación",
     "broadcasts": "Difusiones",
     "automations": "Automatizaciones",
@@ -2283,9 +2284,9 @@
   },
   "Calendar": {
     "page": {
-      "title": "Calendario",
+      "title": "Agenda",
       "subtitle": "Pedidos con fecha de entrega solicitada y recordatorios de pedidos confirmados fuera de horario.",
-      "loading": "Cargando calendario...",
+      "loading": "Cargando agenda...",
       "empty": "No hay pedidos agendados por ahora.",
       "showPast": "Mostrar pasados",
       "hidePast": "Ocultar pasados",
@@ -2293,7 +2294,7 @@
       "typeDelivery": "Entrega solicitada",
       "typeReminder": "Revisar pedido",
       "noContact": "Sin contacto",
-      "toastFailedLoad": "No se pudo cargar el calendario."
+      "toastFailedLoad": "No se pudo cargar la agenda."
     }
   }
 }
