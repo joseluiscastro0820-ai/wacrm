@@ -71,7 +71,10 @@ const MODEL_OPTIONS: Record<AiProvider, { value: string; tier: 'fast' | 'capable
     { value: 'gpt-5.4', tier: 'capable' },
   ],
   anthropic: [
+    // Deliberately no Opus-class models: too slow and costly for
+    // WhatsApp auto-replies. Cheapest first.
     { value: 'claude-haiku-4-5-20251001', tier: 'fast' },
+    { value: 'claude-sonnet-5', tier: 'capable' },
     { value: 'claude-sonnet-5-5', tier: 'capable' },
   ],
   gemini: [
