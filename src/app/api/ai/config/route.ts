@@ -172,6 +172,7 @@ export async function POST(request: Request) {
       provider !== existing.provider ||
       model !== existing.model
 
+    let validationWarning: string | null = null
     if (credentialsChanged) {
       try {
         await validateAiCredentials({
@@ -188,13 +189,27 @@ export async function POST(request: Request) {
         })
       } catch (err) {
         if (err instanceof AiError) {
-          return NextResponse.json(
-            { error: err.message, code: err.code },
-            { status: 400 },
-          )
+          // The key authenticated but the provider account can't be
+          // billed right now (no credits / quota / rate limit). That's
+          // not a bad key: save the config anyway so Settings shows
+          // exactly what the user picked, and warn them. Rejecting the
+          // whole save here left the old provider (Gemini) stored while
+          // the form showed Anthropic (reported 2026-12-01).
+          if (
+            err.code === 'rate_limited' ||
+            /credit balance|insufficient|billing|quota/i.test(err.message)
+          ) {
+            validationWarning = err.message
+          } else {
+            return NextResponse.json(
+              { error: err.message, code: err.code },
+              { status: 400 },
+            )
+          }
+        } else {
+          console.error('[ai/config POST] validation error:', err)
+          return bad('Could not validate the API key with the provider.')
         }
-        console.error('[ai/config POST] validation error:', err)
-        return bad('Could not validate the API key with the provider.')
       }
     }
 
@@ -264,7 +279,10 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({
+      success: true,
+      ...(validationWarning ? { warning: validationWarning } : {}),
+    })
   } catch (err) {
     return toErrorResponse(err)
   }

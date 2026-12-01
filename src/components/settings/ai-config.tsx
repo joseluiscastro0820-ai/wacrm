@@ -240,10 +240,15 @@ export function AiConfig() {
       });
       const data = await res.json();
       if (res.ok) {
-        toast.success(t('saveSuccess'));
+        if (data.warning) {
+          // Saved, but the provider reported a billing/quota problem.
+          toast.warning(t('saveWarning', { message: data.warning }));
+        } else {
+          toast.success(t('saveSuccess'));
+        }
         await fetchConfig();
       } else {
-        toast.error(data.error ?? t('saveFailed'));
+        toast.error(t('notSaved', { message: data.error ?? t('saveFailed') }));
       }
     } catch {
       toast.error(t('saveFailed'));
