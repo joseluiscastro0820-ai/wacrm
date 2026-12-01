@@ -277,6 +277,8 @@
       "me": " (yo)",
       "noMessagesYet": "Aún no hay mensajes",
       "sendTemplateHint": "Envía una plantilla para iniciar la conversación",
+      "loadOlder": "Cargar mensajes anteriores",
+      "loadingOlder": "Cargando…",
       "selectConversation": "Selecciona una conversación",
       "selectConversationHint": "Elige una conversación de la izquierda para empezar a chatear",
       "today": "Hoy",

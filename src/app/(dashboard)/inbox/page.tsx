@@ -10,6 +10,7 @@ import {
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
+import { mergeLatestMessages, prependOlderMessages } from "@/lib/inbox/merge-messages";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
@@ -59,6 +60,13 @@ function InboxPageInner() {
    * once on conversationId-change as usual.
    */
   const [resyncToken, setResyncToken] = useState(0);
+
+  /**
+   * Per-conversation cache of the last messages shown, so reopening a chat
+   * paints instantly from memory while the thread refreshes the latest page
+   * in the background (instead of blanking to a spinner first).
+   */
+  const messagesCacheRef = useRef<Map<string, Message[]>>(new Map());
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
@@ -379,10 +387,17 @@ function InboxPageInner() {
    * missed events. Cheap to fire; the children dedupe on their own.
    */
   useEffect(() => {
+    // Only resync after a real absence: quick tab flips (< 30s) were
+    // re-fetching the list and the open thread for nothing.
+    let hiddenAt: number | null = null;
     const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        setResyncToken((n) => n + 1);
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
       }
+      if (hiddenAt !== null && Date.now() - hiddenAt < 30_000) return;
+      hiddenAt = null;
+      setResyncToken((n) => n + 1);
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -428,7 +443,7 @@ function InboxPageInner() {
         if (match) {
           setActiveConversation(match);
           setActiveContact(match.contact ?? null);
-          setMessages([]);
+          setMessages(messagesCacheRef.current.get(match.id) ?? []);
           // Mirror the optimistic unread reset that handleSelectConversation
           // does — the user just deep-linked into this conv, treat that the
           // same as a click. Leaves activeConversation.unread_count alone so
@@ -455,7 +470,8 @@ function InboxPageInner() {
       if (activeConversation?.id === conv.id) return;
       setActiveConversation(conv);
       setActiveContact(conv.contact ?? null);
-      setMessages([]);
+      // Paint the cached messages right away (empty for a first open).
+      setMessages(messagesCacheRef.current.get(conv.id) ?? []);
       // Optimistically clear the unread badge for this conv. The
       // server-side reset is fired by the unread-reset effect inside
       // MessageThread (which reads activeConversation.unread_count, not
@@ -503,8 +519,27 @@ function InboxPageInner() {
 
 
   const handleMessagesLoaded = useCallback((loaded: Message[]) => {
-    setMessages(loaded);
+    // Merge, so older pages the agent already scrolled back to survive a
+    // resync or a cached reopen.
+    setMessages((prev) => mergeLatestMessages(prev, loaded));
   }, []);
+
+  const handleOlderMessagesLoaded = useCallback((older: Message[]) => {
+    setMessages((prev) => prependOlderMessages(prev, older));
+  }, []);
+
+  // Keep the cache of the open conversation current.
+  useEffect(() => {
+    const id = activeConversation?.id;
+    if (!id || messages.length === 0 || messages[0].conversation_id !== id) return;
+    const cache = messagesCacheRef.current;
+    cache.delete(id);
+    cache.set(id, messages.filter((m) => !m.id.startsWith("temp-")).slice(-100));
+    if (cache.size > 20) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+  }, [messages, activeConversation?.id]);
 
   const handleNewMessage = useCallback((msg: Message) => {
     setMessages((prev) => {
@@ -614,6 +649,7 @@ function InboxPageInner() {
             contact={activeContact}
             messages={messages}
             onMessagesLoaded={handleMessagesLoaded}
+            onOlderMessagesLoaded={handleOlderMessagesLoaded}
             onNewMessage={handleNewMessage}
             onUpdateMessage={handleUpdateMessage}
             onStatusChange={handleStatusChange}

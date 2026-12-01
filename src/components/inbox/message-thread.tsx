@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { MESSAGE_PAGE_SIZE } from "@/lib/inbox/merge-messages";
 import { useAuth } from "@/hooks/use-auth";
 import { usePresence } from "@/hooks/use-presence";
 import { PresenceDot } from "@/components/presence/presence-dot";
@@ -68,6 +69,8 @@ interface MessageThreadProps {
   contact: Contact | null;
   messages: Message[];
   onMessagesLoaded: (messages: Message[]) => void;
+  /** Older page (oldest first) fetched by "load earlier messages"; the parent prepends it. */
+  onOlderMessagesLoaded?: (older: Message[]) => void;
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
@@ -160,6 +163,7 @@ export function MessageThread({
   contact,
   messages,
   onMessagesLoaded,
+  onOlderMessagesLoaded,
   onNewMessage,
   onUpdateMessage,
   onStatusChange,
@@ -178,6 +182,12 @@ export function MessageThread({
   const { user } = useAuth();
   const { getPresence, getRow, now } = usePresence();
   const [loading, setLoading] = useState(false);
+  // Pagination: the thread loads the latest MESSAGE_PAGE_SIZE messages and
+  // fetches earlier pages on demand (scroll to top / button).
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const lastFetchedConvRef = useRef<string | undefined>(undefined);
+  const prependAnchorRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -304,20 +314,31 @@ export function MessageThread({
     let cancelled = false;
 
     (async () => {
+      // Same conversation as the last fetch = a resync (tab back, WS
+      // reconnect, manual refresh), not an open.
+      const isResync = lastFetchedConvRef.current === conversationId;
+      lastFetchedConvRef.current = conversationId;
+      if (!isResync) setHasMore(false);
       setLoading(true);
 
+      // Latest page only (newest first, then flipped) - older history is
+      // loaded on demand so opening a long chat stays fast.
       const { data, error } = await supabase
         .from("messages")
         .select("*")
         .eq("conversation_id", conversationId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: false })
+        .limit(MESSAGE_PAGE_SIZE);
 
       if (cancelled) return;
 
       if (error) {
         console.error("Failed to fetch messages:", error);
       } else {
-        onMessagesLoadedRef.current(data ?? []);
+        const rows = ((data ?? []) as Message[]).slice().reverse();
+        onMessagesLoadedRef.current(rows);
+        if (rows.length < MESSAGE_PAGE_SIZE) setHasMore(false);
+        else if (!isResync) setHasMore(true);
       }
 
       if (!cancelled) setLoading(false);
@@ -468,12 +489,63 @@ export function MessageThread({
       });
   }, [conversationId, unreadCount]);
 
-  // Auto-scroll to bottom on new messages
+  const activeConvRef = useRef(conversationId);
   useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current;
-      el.scrollTop = el.scrollHeight;
+    activeConvRef.current = conversationId;
+  }, [conversationId]);
+
+  // Fetch the page of messages just before the oldest one on screen.
+  const loadOlder = useCallback(async () => {
+    if (!conversationId || loadingOlder || !hasMore) return;
+    const oldest = messages.find((m) => !m.id.startsWith("temp-"));
+    if (!oldest) return;
+    setLoadingOlder(true);
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("messages")
+      .select("*")
+      .eq("conversation_id", conversationId)
+      .lt("created_at", oldest.created_at)
+      .order("created_at", { ascending: false })
+      .limit(MESSAGE_PAGE_SIZE);
+    // The agent switched chats while this was in flight - drop it.
+    if (activeConvRef.current !== conversationId) {
+      setLoadingOlder(false);
+      return;
     }
+    if (error) {
+      console.error("Failed to fetch older messages:", error);
+      setLoadingOlder(false);
+      return;
+    }
+    const rows = ((data ?? []) as Message[]).slice().reverse();
+    const el = scrollRef.current;
+    // Remember distance from the bottom so the view does not jump when
+    // the older page is prepended (see the auto-scroll effect below).
+    if (rows.length > 0 && el) prependAnchorRef.current = el.scrollHeight - el.scrollTop;
+    onOlderMessagesLoaded?.(rows);
+    setHasMore(rows.length === MESSAGE_PAGE_SIZE);
+    setLoadingOlder(false);
+  }, [conversationId, loadingOlder, hasMore, messages, onOlderMessagesLoaded]);
+
+  const handleMessagesScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (e.currentTarget.scrollTop < 120 && hasMore && !loadingOlder) void loadOlder();
+    },
+    [hasMore, loadingOlder, loadOlder],
+  );
+
+  // Auto-scroll to bottom on new messages (but keep position when an
+  // older page was just prepended).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (prependAnchorRef.current !== null) {
+      el.scrollTop = el.scrollHeight - prependAnchorRef.current;
+      prependAnchorRef.current = null;
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   const handleSend = useCallback(
@@ -1093,8 +1165,14 @@ export function MessageThread({
       </div>
 
       {/* Messages Area */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
-        {loading ? (
+      <div
+        ref={scrollRef}
+        onScroll={handleMessagesScroll}
+        className="flex-1 overflow-y-auto px-4 py-4"
+      >
+        {/* Spinner only on a true first load: a refresh/resync keeps the
+            messages already on screen instead of blanking them. */}
+        {loading && messages.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           </div>
@@ -1107,6 +1185,18 @@ export function MessageThread({
           </div>
         ) : (
           <div className="space-y-4">
+            {hasMore && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadOlder()}
+                  disabled={loadingOlder}
+                  className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground hover:bg-muted/80 disabled:opacity-60"
+                >
+                  {loadingOlder ? t("loadingOlder") : t("loadOlder")}
+                </button>
+              </div>
+            )}
             {messageGroups.map((group) => (
               <div key={group.date}>
                 {/* Date separator */}
