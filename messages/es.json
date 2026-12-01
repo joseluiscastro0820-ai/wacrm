@@ -247,6 +247,8 @@
       "searchPlaceholder": "Buscar conversaciones...",
       "filterAll": "Todas",
       "filterUnread": "Sin leer",
+      "filterWaiting": "Esperando",
+      "filterExpiring": "Por vencer",
       "filterOpen": "Abiertas",
       "filterPending": "Pendientes",
       "filterClosed": "Cerradas",

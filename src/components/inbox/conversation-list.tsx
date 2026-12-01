@@ -3,6 +3,11 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
+  isWaitingForReply,
+  isWindowExpiringSoon,
+  type ConversationActivity,
+} from "@/lib/inbox/activity";
+import {
   CONVERSATION_SELECT,
   matchesContactFilters,
   normalizeConversations,
@@ -45,7 +50,7 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
 
 
 
-type InboxFilter = ConversationStatus | "all" | "unread";
+type InboxFilter = ConversationStatus | "all" | "unread" | "waiting" | "expiring";
 
 export function ConversationList({
   activeConversationId,
@@ -59,6 +64,8 @@ export function ConversationList({
   const FILTER_OPTIONS: { label: string; value: InboxFilter }[] = useMemo(() => [
     { label: t("filterAll"), value: "all" },
     { label: t("filterUnread"), value: "unread" },
+    { label: t("filterWaiting"), value: "waiting" },
+    { label: t("filterExpiring"), value: "expiring" },
     { label: t("filterOpen"), value: "open" },
     { label: t("filterPending"), value: "pending" },
     { label: t("filterClosed"), value: "closed" },
@@ -67,6 +74,10 @@ export function ConversationList({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [loading, setLoading] = useState(true);
+  // Customer-waiting / 24 h-window data for the "Esperando" and "Por
+  // vencer" filters (RPC get_conversation_activity, migration 058).
+  const [activity, setActivity] = useState<Record<string, ConversationActivity>>({});
+  const [activityNow, setActivityNow] = useState(0);
   // Contact-based filters (issue #272). Tags use OR logic (a conversation
   // matches if its contact carries any selected tag), consistent with
   // Broadcast audience filtering. Company is an exact match on the field.
@@ -127,6 +138,45 @@ export function ConversationList({
     // up on any events sent while the WS was disconnected or throttled.
   }, [resyncToken]);
 
+  // Re-read the activity whenever the list changes (a new message moves
+  // the newest last_message_at), debounced so a burst is one request.
+  const activityKey = useMemo(() => {
+    let newest = "";
+    for (const c of conversations) {
+      const at = c.last_message_at ?? "";
+      if (at > newest) newest = at;
+    }
+    return `${conversations.length}:${newest}`;
+  }, [conversations]);
+  useEffect(() => {
+    if (conversations.length === 0) return;
+    const supabase = createClient();
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const { data, error } = await supabase.rpc("get_conversation_activity");
+      if (cancelled) return;
+      if (error) {
+        console.error("Failed to fetch conversation activity:", error.message);
+        return;
+      }
+      const next: Record<string, ConversationActivity> = {};
+      for (const row of (data ?? []) as (ConversationActivity & { conversation_id: string })[]) {
+        next[row.conversation_id] = {
+          last_inbound_at: row.last_inbound_at,
+          last_team_out_at: row.last_team_out_at,
+        };
+      }
+      setActivity(next);
+      setActivityNow(Date.now());
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // conversations is read only via activityKey on purpose
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activityKey, resyncToken]);
+
   // Tag definitions for the filter picker — loaded once so labels/colours
   // stay stable regardless of which conversations happen to be loaded.
   useEffect(() => {
@@ -164,6 +214,10 @@ export function ConversationList({
 
     if (filter === "unread") {
       result = result.filter((c) => c.unread_count > 0);
+    } else if (filter === "waiting") {
+      result = result.filter((c) => isWaitingForReply(activity[c.id]));
+    } else if (filter === "expiring") {
+      result = result.filter((c) => isWindowExpiringSoon(activity[c.id], activityNow));
     } else if (filter !== "all") {
       result = result.filter((c) => c.status === filter);
     }
@@ -189,7 +243,7 @@ export function ConversationList({
     }
 
     return result;
-  }, [conversations, filter, search, selectedTagIds, selectedCompany]);
+  }, [conversations, filter, search, selectedTagIds, selectedCompany, activity, activityNow]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>

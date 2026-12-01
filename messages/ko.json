@@ -231,6 +231,8 @@
       "searchPlaceholder": "대화 검색...",
       "filterAll": "전체",
       "filterUnread": "읽지 않음",
+      "filterWaiting": "답변 대기",
+      "filterExpiring": "곧 만료",
       "filterOpen": "열림",
       "filterPending": "대기 중",
       "filterClosed": "닫힘",

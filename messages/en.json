@@ -247,6 +247,8 @@
       "searchPlaceholder": "Search conversations...",
       "filterAll": "All",
       "filterUnread": "Unread",
+      "filterWaiting": "Waiting",
+      "filterExpiring": "Expiring soon",
       "filterOpen": "Open",
       "filterPending": "Pending",
       "filterClosed": "Closed",
