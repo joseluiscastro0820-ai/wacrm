@@ -35,6 +35,8 @@ import {
   RefreshCw,
   PanelRightOpen,
   PanelRightClose,
+  Pin,
+  PinOff,
 } from "lucide-react";
 import { format, isToday, isYesterday, differenceInHours } from "date-fns";
 import type { Locale } from "date-fns";
@@ -82,6 +84,8 @@ interface MessageThreadProps {
   onNewMessage: (message: Message) => void;
   onUpdateMessage: (id: string, updates: Partial<Message>) => void;
   onStatusChange: (conversationId: string, status: ConversationStatus) => void;
+  /** Pin/unpin the chat; `pinnedAt` null = unpinned. Optional so other mounts keep working. */
+  onPinChange?: (conversationId: string, pinnedAt: string | null) => void;
   onAssignChange: (
     conversationId: string,
     assignedAgentId: string | null,
@@ -177,6 +181,7 @@ export function MessageThread({
   onNewMessage,
   onUpdateMessage,
   onStatusChange,
+  onPinChange,
   onAssignChange,
   onBack,
   resyncToken = 0,
@@ -882,6 +887,23 @@ export function MessageThread({
     [conversation, onStatusChange]
   );
 
+  const handlePinToggle = useCallback(async () => {
+    if (!conversation || !onPinChange) return;
+    const prev = conversation.pinned_at ?? null;
+    const next = prev ? null : new Date().toISOString();
+    onPinChange(conversation.id, next);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("conversations")
+      .update({ pinned_at: next })
+      .eq("id", conversation.id);
+    if (error) {
+      console.error("Failed to pin conversation:", error);
+      onPinChange(conversation.id, prev);
+      toast.error(t("pinError"));
+    }
+  }, [conversation, onPinChange, t]);
+
   const handleOpenTemplates = useCallback(() => {
     setTemplateModalOpen(true);
   }, []);
@@ -1180,6 +1202,26 @@ export function MessageThread({
               smaller laptops; this lets agents reclaim it when they just
               want to read and reply. Hidden on mobile, where the sidebar
               never renders as a permanent panel anyway. Issue #258. */}
+          {onPinChange && (
+            <button
+              type="button"
+              onClick={() => void handlePinToggle()}
+              aria-label={conversation.pinned_at ? t("unpin") : t("pin")}
+              title={conversation.pinned_at ? t("unpin") : t("pin")}
+              aria-pressed={!!conversation.pinned_at}
+              className={cn(
+                "inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground lg:h-7 lg:w-7",
+                conversation.pinned_at ? "text-primary" : "text-muted-foreground",
+              )}
+            >
+              {conversation.pinned_at ? (
+                <PinOff className="h-4 w-4" />
+              ) : (
+                <Pin className="h-4 w-4" />
+              )}
+            </button>
+          )}
+
           {onOpenContactDrawer && (
             <button
               type="button"

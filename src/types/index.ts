@@ -323,6 +323,8 @@ export interface Conversation {
   ai_autoreply_disabled?: boolean;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
+  /** Set when the chat is pinned to the top of the inbox list (migration 061). */
+  pinned_at?: string | null;
 }
 
 // ============================================================

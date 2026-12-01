@@ -14,7 +14,8 @@ import {
 } from "@/lib/inbox/conversations";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus, Tag } from "@/types";
-import { Search, ChevronDown, X } from "lucide-react";
+import { Search, ChevronDown, X, Pin } from "lucide-react";
+import { isPinned, sortPinnedFirst } from "@/lib/inbox/pinned";
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
 import { useDateFnsLocale } from "@/i18n/date-locale";
@@ -242,7 +243,7 @@ export function ConversationList({
       });
     }
 
-    return result;
+    return sortPinnedFirst(result);
   }, [conversations, filter, search, selectedTagIds, selectedCompany, activity, activityNow]);
 
   const toggleTag = useCallback((id: string) => {
@@ -537,7 +538,12 @@ function ConversationItem({
           <span className="truncate text-sm font-medium text-foreground">
             {displayName}
           </span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">{timeAgo}</span>
+          <span className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
+            {isPinned(conversation) && (
+              <Pin className="h-3 w-3 text-primary" aria-label={t("pinned")} />
+            )}
+            {timeAgo}
+          </span>
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="truncate text-xs text-muted-foreground">
