@@ -301,6 +301,8 @@
       "eventAiResumed": "AI resumed",
       "eventAiHandoff": "AI handed the conversation to a human: {summary}",
       "eventAiHandoffNoSummary": "AI handed the conversation to a human",
+      "eventCall": "WhatsApp call declined. Notice sent that calls are not answered",
+      "eventCallNoNotice": "WhatsApp call declined",
       "selectConversation": "Select a conversation",
       "selectConversationHint": "Choose a conversation from the left to start messaging",
       "today": "Today",

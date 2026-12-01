@@ -1,7 +1,17 @@
 import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
+import { getMediaUrl, downloadMedia, rejectCall } from '@/lib/whatsapp/meta-api'
+import {
+  CALL_NOTICE_COOLDOWN_MIN,
+  CALL_NOTICE_TEXT,
+  callerPhone,
+  isIncomingCallRing,
+  shouldSendNotice,
+  type CallContact,
+  type MetaCall,
+} from '@/lib/whatsapp/call-notice'
+import { engineSendText } from '@/lib/flows/meta-send'
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media'
 import { normalizePhone } from '@/lib/whatsapp/phone-utils'
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
@@ -243,6 +253,24 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           { field: change.field, value: change.value as unknown },
           supabaseAdmin(),
         )
+        continue
+      }
+
+      // Incoming voice calls (Calling API). The CRM can't answer them:
+      // decline and send a written notice. Dormant unless the business
+      // enabled calling on the number and subscribed the `calls` field.
+      if (change.field === 'calls') {
+        try {
+          await handleCallsChange(
+            change.value as unknown as {
+              metadata: { phone_number_id: string }
+              contacts?: CallContact[]
+              calls?: MetaCall[]
+            },
+          )
+        } catch (err) {
+          console.error('[calls] handler failed:', err instanceof Error ? err.message : err)
+        }
         continue
       }
 
@@ -1322,4 +1350,110 @@ async function findOrCreateConversation(
   }
 
   return { conversation: newConv, created: true }
+}
+
+// ------------------------------------------------------------
+// Incoming WhatsApp calls. A ringing call is declined at once (so the
+// caller doesn't ring for a minute) and, unless a notice already went out
+// to this person in the last few minutes, gets a short written message.
+// Each call id is claimed in conversation_events first: Meta can deliver
+// the same webhook twice and the unique index makes the second one a no-op.
+// ------------------------------------------------------------
+async function handleCallsChange(value: {
+  metadata: { phone_number_id: string }
+  contacts?: CallContact[]
+  calls?: MetaCall[]
+}) {
+  const rings = (value.calls ?? []).filter(isIncomingCallRing)
+  if (rings.length === 0) return
+
+  const { data: configRows, error: configError } = await supabaseAdmin()
+    .from('whatsapp_config')
+    .select('*')
+    .eq('phone_number_id', value.metadata.phone_number_id)
+  if (configError || !configRows || configRows.length !== 1) {
+    console.error(
+      '[calls] no unique whatsapp_config for phone_number_id:',
+      value.metadata.phone_number_id,
+    )
+    return
+  }
+  const config = configRows[0]
+  const accessToken = decrypt(config.access_token)
+
+  for (const call of rings) {
+    try {
+      await rejectCall({
+        phoneNumberId: config.phone_number_id,
+        accessToken,
+        callId: call.id,
+      })
+    } catch (err) {
+      console.error('[calls] reject failed:', err instanceof Error ? err.message : err)
+    }
+
+    const phone = callerPhone(call, value.contacts)
+    if (!phone) continue
+
+    const outcome = await findOrCreateContact(
+      config.account_id,
+      config.user_id,
+      phone,
+      value.contacts?.[0]?.profile?.name ?? '',
+    )
+    if (!outcome) continue
+    const convResult = await findOrCreateConversation(
+      config.account_id,
+      config.user_id,
+      outcome.contact.id,
+    )
+    if (!convResult) continue
+    const conversationId = convResult.conversation.id as string
+
+    const { data: claimed, error: claimErr } = await supabaseAdmin()
+      .from('conversation_events')
+      .insert({
+        account_id: config.account_id,
+        conversation_id: conversationId,
+        type: 'call',
+        payload: { call_id: call.id, notice_sent: false },
+      })
+      .select('id')
+      .single()
+    if (claimErr || !claimed) {
+      if (!isUniqueViolation(claimErr)) {
+        console.error('[calls] could not record call:', claimErr)
+      }
+      continue
+    }
+
+    const since = new Date(
+      Date.now() - CALL_NOTICE_COOLDOWN_MIN * 60_000,
+    ).toISOString()
+    const { data: recent } = await supabaseAdmin()
+      .from('conversation_events')
+      .select('payload')
+      .eq('conversation_id', conversationId)
+      .eq('type', 'call')
+      .gt('created_at', since)
+      .neq('id', claimed.id)
+    if (!shouldSendNotice(recent ?? [])) continue
+
+    try {
+      await engineSendText({
+        accountId: config.account_id,
+        userId: config.user_id,
+        conversationId,
+        contactId: outcome.contact.id,
+        text: CALL_NOTICE_TEXT,
+      })
+      await supabaseAdmin()
+        .from('conversation_events')
+        .update({ payload: { call_id: call.id, notice_sent: true } })
+        .eq('id', claimed.id)
+    } catch (err) {
+      // Typically Meta refusing free-form text outside the 24 h window.
+      console.error('[calls] notice not sent:', err instanceof Error ? err.message : err)
+    }
+  }
 }

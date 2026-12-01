@@ -301,6 +301,8 @@
       "eventAiResumed": "IA reanudada",
       "eventAiHandoff": "La IA pasó la conversación a un humano: {summary}",
       "eventAiHandoffNoSummary": "La IA pasó la conversación a un humano",
+      "eventCall": "Llamada de WhatsApp rechazada. Se envió el aviso de que no se atienden llamadas",
+      "eventCallNoNotice": "Llamada de WhatsApp rechazada",
       "selectConversation": "Selecciona una conversación",
       "selectConversationHint": "Elige una conversación de la izquierda para empezar a chatear",
       "today": "Hoy",

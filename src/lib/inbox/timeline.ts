@@ -24,6 +24,7 @@ export type ConversationEventType =
   | "ai_paused"
   | "ai_resumed"
   | "ai_handoff"
+  | "call"
 
 export interface TimelineEvent {
   id: string

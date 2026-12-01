@@ -1055,3 +1055,30 @@ export async function downloadMedia(
   const buffer = Buffer.from(await response.arrayBuffer())
   return { buffer, contentType }
 }
+
+/**
+ * Decline a ringing user-initiated call (Calling API). Without this the
+ * caller keeps ringing for ~30-60 s and then sees "Not answered".
+ */
+export async function rejectCall(args: {
+  phoneNumberId: string
+  accessToken: string
+  callId: string
+}): Promise<void> {
+  const { phoneNumberId, accessToken, callId } = args
+  const response = await fetch(`${META_API_BASE}/${phoneNumberId}/calls`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      call_id: callId,
+      action: 'reject',
+    }),
+  })
+  if (!response.ok) {
+    await throwMetaError(response, `Reject call failed: ${response.status}`)
+  }
+}

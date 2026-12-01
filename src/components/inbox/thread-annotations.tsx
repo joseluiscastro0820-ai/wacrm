@@ -3,7 +3,7 @@
 import { format } from "date-fns";
 import type { Locale } from "date-fns";
 import { useTranslations } from "next-intl";
-import { Bot, GitBranch, StickyNote, UserCheck } from "lucide-react";
+import { Bot, GitBranch, PhoneMissed, StickyNote, UserCheck } from "lucide-react";
 import type { Profile } from "@/types";
 import { str } from "@/lib/inbox/timeline";
 import type { TimelineEvent, TimelineNote } from "@/lib/inbox/timeline";
@@ -103,6 +103,10 @@ export function ThreadEvent({
         : t("eventAiHandoffNoSummary");
       break;
     }
+    case "call":
+      Icon = PhoneMissed;
+      text = p.notice_sent === true ? t("eventCall") : t("eventCallNoNotice");
+      break;
     default:
       return null;
   }
